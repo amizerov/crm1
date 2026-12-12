@@ -20,7 +20,10 @@ export default function SidebarProfile({ name }: { name: string }) {
   useEffect(() => {
     let active = true;
     getProfileAvatar().then(url => { if (active) setAvatar(url); }).catch(() => {});
-    const updateAvatar = (event: Event) => setAvatar((event as CustomEvent<string | null>).detail);
+    const updateAvatar = (event: Event) => {
+      active = false; // A late initial request must not overwrite an uploaded or removed avatar.
+      setAvatar((event as CustomEvent<string | null>).detail);
+    };
     window.addEventListener('profile-avatar-updated', updateAvatar);
     return () => { active = false; window.removeEventListener('profile-avatar-updated', updateAvatar); };
   }, []);

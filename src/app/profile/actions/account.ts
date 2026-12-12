@@ -18,7 +18,7 @@ export async function getProfileAvatar(): Promise<string | null> {
   if (!session.isLoggedIn || !session.userId) return null;
   try {
     const file = await stat(avatarPath(session.userId));
-    return `/media/avatars/user-${session.userId}.webp?v=${file.mtimeMs}`;
+    return `/api/profile/avatar?v=${session.userId}-${file.mtimeMs}`;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;

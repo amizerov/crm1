@@ -80,6 +80,7 @@ test('avatar is decoded, resized and saved as WebP under the session user ID', a
   form.set('userId', '999');
   const result = await actions.uploadProfileAvatar(form);
   assert.equal(result.success, true);
+  assert.equal(result.avatarUrl, '/api/profile/avatar?v=42-123');
   assert.match(files[0].path, /user-42\.webp$/);
   const metadata = await sharp(files[0].buffer).metadata();
   assert.equal(metadata.format, 'webp');
