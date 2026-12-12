@@ -104,7 +104,7 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
     },
     { 
       id: 'documents', 
-      label: 'Документы', 
+      label: 'Файлы',
       icon: (
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -203,7 +203,11 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
               {tab.icon}
               <span className="truncate">
                 {tab.label}
-                {tab.count !== undefined && tab.count > 0 && ` (${tab.count})`}
+                {tab.count !== undefined && tab.count > 0 && (
+                  <span className="ml-1.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-blue-100 px-1 text-[10px] leading-none font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-100">
+                    {tab.count}
+                  </span>
+                )}
               </span>
             </button>
           ))}

@@ -12,6 +12,18 @@ interface DocumentsProps {
   onDocumentsChanged: () => void;
 }
 
+function FileCountBadge({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span
+      className="ml-1.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-blue-100 px-1 text-[10px] leading-none font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-100"
+      aria-label={`Количество файлов: ${count}`}
+    >
+      {count}
+    </span>
+  );
+}
+
 export default function Documents({ 
   projectId, 
   projectDocuments, 
@@ -119,10 +131,6 @@ export default function Documents({
     );
   };
 
-  const openDocument = (path: string) => {
-    window.open(path, '_blank');
-  };
-
   const directProjectDocuments = projectDocuments.filter((doc) => doc.origin !== 'discussion');
   const discussionDocuments = projectDocuments.filter((doc) => doc.origin === 'discussion');
   const currentDocuments =
@@ -137,7 +145,7 @@ export default function Documents({
       <div className="flex justify-between items-center mb-4">
         <div className="flex items-center gap-4">
           <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100">
-            Документы проекта
+            Файлы проекта
           </h3>
           
           {/* Переключатель режима просмотра */}
@@ -150,7 +158,7 @@ export default function Documents({
                   : 'text-gray-600 dark:text-gray-400'
               }`}
             >
-              Документы ({directProjectDocuments.length})
+              Файлы <FileCountBadge count={directProjectDocuments.length} />
             </button>
             <button
               onClick={() => setViewMode('discussion')}
@@ -160,7 +168,7 @@ export default function Documents({
                   : 'text-gray-600 dark:text-gray-400'
               }`}
             >
-              Из обсуждения ({discussionDocuments.length})
+              Из обсуждения <FileCountBadge count={discussionDocuments.length} />
             </button>
             <button
               onClick={() => setViewMode('tasks')}
@@ -170,7 +178,7 @@ export default function Documents({
                   : 'text-gray-600 dark:text-gray-400'
               }`}
             >
-              Документы задач ({taskDocuments.length})
+              Файлы задач <FileCountBadge count={taskDocuments.length} />
             </button>
           </div>
         </div>
@@ -195,7 +203,7 @@ export default function Documents({
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
                 </svg>
-                Загрузить документ
+                Загрузить файл
               </>
             )}
           </button>
@@ -212,11 +220,11 @@ export default function Documents({
       {currentDocuments.length === 0 ? (
         <div className="text-center py-12 text-gray-500 dark:text-gray-400">
           <div className="text-4xl mb-4">📁</div>
-          <p>Документы не найдены</p>
+          <p>Файлы не найдены</p>
           <p className="text-sm mt-2">
-            {viewMode === 'tasks' && 'Документы задач не найдены. Загрузите документы в задачах проекта'}
+            {viewMode === 'tasks' && 'Файлы задач не найдены. Загрузите файлы в задачах проекта'}
             {viewMode === 'discussion' && 'Файлы из обсуждения не найдены. Прикрепите файлы в сообщениях проекта'}
-            {viewMode === 'documents' && 'Документы проекта не найдены. Загрузите документы для проекта'}
+            {viewMode === 'documents' && 'Файлы проекта не найдены. Загрузите файлы для проекта'}
           </p>
         </div>
       ) : (
@@ -247,7 +255,7 @@ export default function Documents({
                     )}
                     {doc.source === 'project' && doc.origin !== 'discussion' && (
                       <span className="text-xs bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 px-2 py-0.5 rounded-full flex-shrink-0">
-                        Документы
+                        Файлы
                       </span>
                     )}
                   </div>
@@ -257,16 +265,19 @@ export default function Documents({
                 </div>
               </div>
               <div className="flex items-center space-x-2 ml-4 flex-shrink-0">
-                <button
-                  onClick={() => openDocument(doc.filePath)}
+                <a
+                  href={doc.filePath}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900 rounded-lg transition-colors cursor-pointer"
-                  title="Просмотреть"
+                  title="Попробовать открыть в новой вкладке. Если просмотр недоступен, скачайте файл."
+                  aria-label={`Просмотреть файл ${doc.originalName} в новой вкладке`}
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                   </svg>
-                </button>
+                </a>
                 <a
                   href={doc.filePath}
                   download={doc.originalName}
@@ -300,10 +311,10 @@ export default function Documents({
         <div className="fixed inset-0 backdrop-blur-sm flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4 shadow-2xl">
             <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4">
-              Удалить документ?
+              Удалить файл?
             </h3>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Вы действительно хотите удалить документ{' '}
+              Вы действительно хотите удалить файл{' '}
               <span className="font-medium">
                 {selectedDocument.originalName}
               </span>
