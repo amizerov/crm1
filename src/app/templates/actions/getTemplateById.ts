@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 
@@ -21,6 +22,7 @@ export interface TemplateWithProcesses {
 }
 
 export async function getTemplateById(templateId: number): Promise<TemplateWithProcesses | null> {
+  await requireApprovedUser();
   try {
     const [templates, processes] = await Promise.all([
       query(

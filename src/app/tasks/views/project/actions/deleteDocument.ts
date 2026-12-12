@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { unlink } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -15,6 +16,7 @@ export async function deleteProjectDocument(
   documentId: number,
   source: 'project' | 'task'
 ): Promise<DeleteDocumentResult> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     

@@ -1,4 +1,5 @@
 'use server'
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect'
 import { redirect } from 'next/navigation'
@@ -18,6 +19,7 @@ export interface UpdateTaskData {
 }
 
 export async function updateTask(taskData: UpdateTaskData) {
+  await requireApprovedUser();
   try {
     // Сначала проверяем, является ли задача корневой и изменилась ли компания
     const currentTask = await query(`
@@ -99,6 +101,7 @@ async function updateSubtasksCompany(parentId: number, companyId: number | null)
 }
 
 export async function getTaskById(id: number) {
+  await requireApprovedUser();
   try {
     const results = await query(`
       SELECT 

@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
@@ -12,6 +13,7 @@ export interface TaskType {
 }
 
 export async function getProjectTaskTypes(projectId: number): Promise<TaskType[]> {
+  await requireApprovedUser();
   try {
     const result = await query(
       `SELECT id, projectId, typeName, typeOrder, typeColor
@@ -40,6 +42,7 @@ export async function createTaskType(data: {
   typeOrder: number;
   typeColor?: string;
 }): Promise<{ success: boolean; taskTypeId?: number; error?: string }> {
+  await requireApprovedUser();
   try {
     const result = await query(
       `INSERT INTO TaskTypes (projectId, typeName, typeOrder, typeColor)
@@ -73,6 +76,7 @@ export async function updateTaskType(data: {
   typeName: string;
   typeColor?: string;
 }): Promise<{ success: boolean; error?: string }> {
+  await requireApprovedUser();
   try {
     await query(
       `UPDATE TaskTypes
@@ -106,6 +110,7 @@ export async function updateTaskType(data: {
 }
 
 export async function deleteTaskType(id: number): Promise<{ success: boolean; error?: string }> {
+  await requireApprovedUser();
   try {
     // Получаем projectId перед удалением
     const projectResult = await query(
@@ -130,6 +135,7 @@ export async function deleteTaskType(id: number): Promise<{ success: boolean; er
 }
 
 export async function reorderTaskTypes(updates: { id: number; typeOrder: number }[]): Promise<{ success: boolean; error?: string }> {
+  await requireApprovedUser();
   try {
     let projectId: number | null = null;
     

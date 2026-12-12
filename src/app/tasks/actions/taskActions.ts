@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
@@ -16,6 +17,7 @@ export interface TaskAction {
 
 // Получить все действия по задаче
 export async function getTaskActions(taskId: number): Promise<TaskAction[]> {
+  await requireApprovedUser();
   try {
     const actions = await query(`
       SELECT 
@@ -41,6 +43,7 @@ export async function getTaskActions(taskId: number): Promise<TaskAction[]> {
 
 // Добавить действие по задаче
 export async function addTaskAction(taskId: number, description: string, userId: number): Promise<void> {
+  await requireApprovedUser();
   try {
     await query(`
       INSERT INTO TaskActions (taskId, description, userId)
@@ -64,6 +67,7 @@ export async function addTaskAction(taskId: number, description: string, userId:
 
 // Обновить действие по задаче
 export async function updateTaskAction(actionId: number, description: string): Promise<void> {
+  await requireApprovedUser();
   try {
     // Получаем информацию о действии и задаче для логирования
     const actionInfo = await query(`
@@ -94,6 +98,7 @@ export async function updateTaskAction(actionId: number, description: string): P
 
 // Удалить действие по задаче
 export async function deleteTaskAction(actionId: number): Promise<void> {
+  await requireApprovedUser();
   try {
     // Получаем информацию о действии и задаче для логирования
     const actionInfo = await query(`

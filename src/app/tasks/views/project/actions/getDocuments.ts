@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -21,6 +22,7 @@ export interface ProjectDocument {
 
 // Получение документов проекта из таблицы ProjectDocuments
 export async function getProjectDocuments(projectId: number): Promise<ProjectDocument[]> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -68,6 +70,7 @@ export async function getProjectDocuments(projectId: number): Promise<ProjectDoc
 
 // Получение документов задач проекта из таблицы TaskDocuments
 export async function getTaskDocuments(projectId: number): Promise<ProjectDocument[]> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     

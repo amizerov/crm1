@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 
@@ -11,6 +12,7 @@ export interface TaskType {
 }
 
 export async function getTaskTypes(projectId: number): Promise<TaskType[]> {
+  await requireApprovedUser();
   try {
     const result = await query(
       `SELECT id, projectId, typeName, typeOrder, typeColor

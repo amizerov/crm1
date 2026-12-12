@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { revalidatePath } from 'next/cache';
 import { getConnection, sql } from '@/db/connect';
@@ -22,6 +23,7 @@ export async function updateTaskProgress(
   progress: number,
   statuses: Array<{ id: number; stepOrder: number; status: string }>
 ): Promise<UpdateTaskProgressResult> {
+  await requireApprovedUser();
   try {
     console.log('📊 updateTaskProgress:', { taskId, progress });
 

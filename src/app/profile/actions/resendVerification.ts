@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { sendVerificationEmail } from '@/lib/email';
@@ -8,6 +9,7 @@ import crypto from 'crypto';
  * Повторная отправка письма подтверждения email
  */
 export async function resendVerificationEmail(userId: number, email: string) {
+  await requireApprovedUser();
   try {
     console.log('📧 Resending verification email for userId:', userId, 'email:', email);
 

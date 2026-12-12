@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { redirect } from 'next/navigation';
@@ -19,6 +20,7 @@ export interface Project {
 
 // Получение проектов компаний текущего пользователя
 export async function getProjects() {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -68,6 +70,7 @@ export async function getProjects() {
 
 // Получение проектов по компании
 export async function getProjectsByCompany(companyId?: number) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -124,6 +127,7 @@ export async function getProjectsByCompany(companyId?: number) {
 
 // Получение компаний текущего пользователя
 export async function getUserCompanies() {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -162,6 +166,7 @@ export async function getUserCompanies() {
 
 // Получение всех компаний для селектов
 export async function getCompanies() {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -198,6 +203,7 @@ export async function getCompanies() {
 
 // Получение проекта по ID
 export async function getProjectById(id: number): Promise<Project | null> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -251,6 +257,7 @@ export async function getProjectById(id: number): Promise<Project | null> {
 
 // Добавление проекта
 export async function addProject(formData: FormData) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -304,6 +311,7 @@ export async function addProject(formData: FormData) {
 
 // Обновление проекта
 export async function updateProject(formData: FormData) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     

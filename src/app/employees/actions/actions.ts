@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { redirect } from 'next/navigation';
@@ -22,6 +23,7 @@ export interface Employee {
  * (коллеги по другим компаниям, с которыми можно быстро связать нового сотрудника)
  */
 export async function getRelatedUsers() {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
@@ -57,6 +59,7 @@ export async function getRelatedUsers() {
 
 // Получение сотрудников всех компаний текущего пользователя
 export async function getEmployees() {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -107,6 +110,7 @@ export async function getEmployees() {
 
 // Получение сотрудников по конкретной компании или всех компаний пользователя
 export async function getEmployeesByCompany(companyId?: number) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -194,6 +198,7 @@ export async function getEmployeesByCompany(companyId?: number) {
 
 // Получение сотрудника по ID (с проверкой доступа)
 export async function getEmployeeById(id: number): Promise<Employee | null> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
@@ -231,6 +236,7 @@ export async function getEmployeeById(id: number): Promise<Employee | null> {
 
 // Добавление сотрудника
 export async function addEmployee(formData: FormData) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
@@ -295,6 +301,7 @@ export type UpdateEmployeeParams = {
 };
 
 export async function updateEmployee(params: UpdateEmployeeParams) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
@@ -379,6 +386,7 @@ export async function updateEmployee(params: UpdateEmployeeParams) {
 
 // Получение списка пользователей для связи
 export async function getUsers(): Promise<{id: number, login: string, nicName: string}[]> {
+  await requireApprovedUser();
   try {
     const result = await query(`
       SELECT 
@@ -398,6 +406,7 @@ export async function getUsers(): Promise<{id: number, login: string, nicName: s
 
 // Получение списка компаний пользователя для связи
 export async function getCompanies(): Promise<{id: number, companyName: string}[]> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
@@ -430,5 +439,6 @@ export async function getCompanies(): Promise<{id: number, companyName: string}[
 
 // Получение компаний пользователя для селектора
 export async function getUserCompanies() {
+  await requireApprovedUser();
   return await getCompanies();
 }

@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
@@ -6,6 +7,7 @@ import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { validateFileComprehensive, sanitizeFileName } from '@/lib/fileValidation';
 
 export async function uploadProjectImage(projectId: number, formData: FormData) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {

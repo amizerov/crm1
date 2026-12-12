@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -6,6 +7,7 @@ import { revalidatePath } from 'next/cache';
 import { getSession } from '@/lib/session';
 
 export async function updateUserProfile(formData: FormData) {
+  await requireApprovedUser();
   try {
     // Проверяем авторизацию
     const currentUser = await getCurrentUser();

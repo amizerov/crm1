@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { revalidatePath } from 'next/cache';
 import { query } from '@/db/connect';
@@ -21,6 +22,7 @@ export async function updateTaskDates(
   startDate: string,
   dedline: string
 ): Promise<UpdateTaskDatesResult> {
+  await requireApprovedUser();
   try {
     console.log('📅 updateTaskDates:', { taskId, startDate, dedline });
 

@@ -1,4 +1,5 @@
 'use server'
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -35,6 +36,7 @@ type Task = {
 };
 
 export async function getTasks(executorId?: number, companyId?: number): Promise<Task[]> {
+  await requireApprovedUser();
   try {
     // Получаем текущего пользователя для фильтрации по компании
     const currentUser = await getCurrentUser()
@@ -200,6 +202,7 @@ export async function getTasks(executorId?: number, companyId?: number): Promise
 
 // Отдельная функция для получения выполненных задач
 export async function getCompletedTasks(executorId?: number): Promise<Task[]> {
+  await requireApprovedUser();
   try {
     // Получаем текущего пользователя для фильтрации по компании
     const currentUser = await getCurrentUser()
@@ -315,6 +318,7 @@ export async function getCompletedTasks(executorId?: number): Promise<Task[]> {
 // Функция для получения всех задач (активные + выполненные)
 // AM: не используется
 export async function getAllTasks(executorId?: number): Promise<Task[]> {
+  await requireApprovedUser();
   try {
     const [activeTasks, completedTasks] = await Promise.all([
       getTasks(executorId),
@@ -383,6 +387,7 @@ function buildTaskHierarchy(tasks: any[]): Task[] {
 
 // Функция для получения задач для выбора родителя (исключая текущую задачу и её потомков)
 export async function getTasksForParentSelection(excludeTaskId?: number): Promise<{id: number, taskName: string, level: number}[]> {
+  await requireApprovedUser();
   try {
     let whereClause = '';
     const params: any = {};
@@ -454,6 +459,7 @@ export async function getTasksForParentSelection(excludeTaskId?: number): Promis
 
 // Получить подзадачи для конкретной задачи (только первый уровень)
 export async function getSubtasks(parentTaskId: number): Promise<Task[]> {
+  await requireApprovedUser();
   try {
     const tasks = await query(`
       SELECT 

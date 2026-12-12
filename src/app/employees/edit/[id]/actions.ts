@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { updateEmployee } from '../../actions/actions';
 import { redirect } from 'next/navigation';
@@ -6,6 +7,7 @@ import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 
 export async function updateEmployeeAction(formData: FormData) {
+  await requireApprovedUser();
   const params = {
     id: Number(formData.get('id')),
     Name: formData.get('Name') as string || undefined,
@@ -27,6 +29,7 @@ export async function updateEmployeeAction(formData: FormData) {
 
 // Удаление сотрудника
 export async function deleteEmployee(id: number) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {

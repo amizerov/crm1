@@ -1,10 +1,12 @@
 'use server'
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { updateTask } from '@/app/tasks/actions/updateTask'
 import { deleteTaskById } from '../../actions/deleteTask'
 import { revalidatePath } from 'next/cache'
 
 export async function updateTaskAction(formData: FormData) {
+  await requireApprovedUser();
   const rawStartDate = formData.get('startDate') as string
   const rawDedline = formData.get('dedline') as string
   const rawPriorityId = formData.get('priorityId') as string
@@ -31,6 +33,7 @@ export async function updateTaskAction(formData: FormData) {
 }
 
 export async function handleDeleteTask(taskId: number) {
+  await requireApprovedUser();
   try {
     await deleteTaskById(taskId)
     revalidatePath('/tasks')

@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
@@ -11,6 +12,7 @@ interface CreateProcessInput {
 }
 
 export async function createProcess(input: CreateProcessInput) {
+  await requireApprovedUser();
   try {
     const { stepName, stepOrder, description, templateId } = input;
 
@@ -40,6 +42,7 @@ export async function createProcess(input: CreateProcessInput) {
 }
 
 export async function updateProcess(processId: number, input: Omit<CreateProcessInput, 'templateId'>) {
+  await requireApprovedUser();
   try {
     const { stepName, stepOrder, description } = input;
 
@@ -68,6 +71,7 @@ export async function updateProcess(processId: number, input: Omit<CreateProcess
 }
 
 export async function deleteProcess(processId: number) {
+  await requireApprovedUser();
   try {
     await query(
       `DELETE FROM Process WHERE id = @processId`,
@@ -83,6 +87,7 @@ export async function deleteProcess(processId: number) {
 }
 
 export async function reorderProcesses(templateId: number, processIds: number[]) {
+  await requireApprovedUser();
   try {
     // Обновляем порядок всех процессов
     for (let i = 0; i < processIds.length; i++) {

@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -25,6 +26,7 @@ export async function logTaskHistory(
   taskId: number,
   entry: TaskHistoryEntry
 ) {
+  await requireApprovedUser();
   try {
     const user = await getCurrentUser();
     if (!user) {
@@ -60,6 +62,7 @@ export async function logTaskHistory(
  * Получает историю задачи
  */
 export async function getTaskHistory(taskId: number) {
+  await requireApprovedUser();
   try {
     const result = await query(`
       SELECT 
@@ -94,6 +97,7 @@ export async function generateHistoryDescription(
   oldValue?: string | null,
   newValue?: string | null
 ): Promise<string> {
+  await requireApprovedUser();
   // Функция для форматирования значений
   const formatValue = (value: string | null | undefined, isDate = false): string => {
     if (!value || value === 'null' || value === 'undefined') {

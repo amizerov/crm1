@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
@@ -8,6 +9,7 @@ import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { logTaskHistory } from './taskHistory';
 
 export async function uploadTaskDocument(taskId: number, formData: FormData) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
@@ -150,6 +152,7 @@ export async function uploadTaskDocument(taskId: number, formData: FormData) {
 }
 
 export async function getTaskDocuments(taskId: number) {
+  await requireApprovedUser();
   try {
     const result = await query(`
       SELECT 
@@ -175,6 +178,7 @@ export async function getTaskDocuments(taskId: number) {
 }
 
 export async function deleteTaskDocument(documentId: number, taskId: number) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {

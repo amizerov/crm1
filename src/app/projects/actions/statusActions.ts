@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
@@ -14,6 +15,7 @@ export interface StatusTask {
 
 // Получить статусы по умолчанию (без проекта)
 export async function getDefaultStatuses(): Promise<StatusTask[]> {
+  await requireApprovedUser();
   try {
     const result = await query(
       `SELECT id, projectId, stepOrder, status, statusEng, description
@@ -30,6 +32,7 @@ export async function getDefaultStatuses(): Promise<StatusTask[]> {
 
 // Получить статусы конкретного проекта
 export async function getProjectStatuses(projectId: number): Promise<StatusTask[]> {
+  await requireApprovedUser();
   try {
     const result = await query(
       `SELECT id, projectId, stepOrder, status, statusEng, description
@@ -47,6 +50,7 @@ export async function getProjectStatuses(projectId: number): Promise<StatusTask[
 
 // Создать статусы для проекта из шаблона
 export async function createProjectStatusesFromTemplate(projectId: number, templateId: number) {
+  await requireApprovedUser();
   try {
     // Получаем процессы из шаблона
     const processes = await query(
@@ -82,6 +86,7 @@ export async function createProjectStatusesFromTemplate(projectId: number, templ
 
 // Создать статусы для проекта из статусов по умолчанию
 export async function createProjectStatusesFromDefault(projectId: number) {
+  await requireApprovedUser();
   try {
     // Копируем статусы по умолчанию
     await query(
@@ -108,6 +113,7 @@ export async function createProjectStatus(input: {
   stepOrder: number;
   description?: string;
 }) {
+  await requireApprovedUser();
   try {
     const { projectId, status, stepOrder, description } = input;
 
@@ -145,6 +151,7 @@ export async function updateProjectStatus(input: {
   description?: string;
   projectId: number;
 }) {
+  await requireApprovedUser();
   try {
     const { id, status, stepOrder, description, projectId } = input;
 
@@ -179,6 +186,7 @@ export async function updateProjectStatus(input: {
 
 // Удалить статус проекта
 export async function deleteProjectStatus(id: number, projectId: number) {
+  await requireApprovedUser();
   try {
     // Проверяем, используется ли этот статус в задачах
     const tasksWithStatus = await query(
@@ -208,6 +216,7 @@ export async function deleteProjectStatus(id: number, projectId: number) {
 
 // Изменить порядок статусов проекта
 export async function reorderProjectStatuses(projectId: number, statusIds: number[]) {
+  await requireApprovedUser();
   try {
     for (let i = 0; i < statusIds.length; i++) {
       await query(

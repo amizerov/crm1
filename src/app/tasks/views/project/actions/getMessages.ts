@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { unlink } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -38,6 +39,7 @@ const ATTACHMENT_PREFIX = '__PROJECT_ATTACHMENT__';
 
 // Получение сообщений чата проекта
 export async function getProjectMessages(projectId: number): Promise<ProjectMessage[]> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -72,6 +74,7 @@ export async function getProjectMessages(projectId: number): Promise<ProjectMess
 
 // Добавление сообщения в чат проекта
 export async function addProjectMessage(projectId: number, message: string): Promise<void> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -103,6 +106,7 @@ export async function updateProjectMessageText(
   messageId: number,
   text: string
 ): Promise<MessageActionResult> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
 
@@ -144,6 +148,7 @@ export async function updateProjectMessageText(
 }
 
 export async function deleteProjectMessage(messageId: number): Promise<MessageActionResult> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
 
@@ -183,6 +188,7 @@ export async function deleteProjectMessageAttachment(
   messageId: number,
   attachmentPath: string
 ): Promise<MessageActionResult> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
 

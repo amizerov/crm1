@@ -1,10 +1,12 @@
 'use server'
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect'
 import { redirect } from 'next/navigation'
 import { logTaskHistory } from './taskHistory'
 
 export async function deleteTask(id: number) {
+  await requireApprovedUser();
   try {
     // Получаем информацию о задаче перед удалением
     const taskInfo = await query(`
@@ -36,6 +38,7 @@ export async function deleteTask(id: number) {
 }
 
 export async function deleteTaskById(id: number) {
+  await requireApprovedUser();
   try {
     // Получаем информацию о задаче перед удалением
     const taskInfo = await query(`

@@ -2,6 +2,7 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { getIronSession } from 'iron-session';
 import { SessionData, sessionOptions } from '@/lib/session';
+import { getUserAccess } from '@/lib/userApproval';
 
 /**
  * Proxy для защиты приватных маршрутов
@@ -22,6 +23,17 @@ export async function proxy(req: NextRequest) {
 
   // Если сессия есть — пропускаем
   if (hasSession) {
+    try {
+      if (!await getUserAccess(session.userId!)) {
+        if (req.method !== 'GET' && req.method !== 'HEAD' || pathname.startsWith('/api/')) {
+          return NextResponse.json({ error: 'Ожидайте подтверждения регистрации' }, { status: 403 });
+        }
+        return NextResponse.redirect(new URL('/pending-approval', req.url));
+      }
+    } catch (error) {
+      console.error('Ошибка проверки допуска пользователя', error);
+      return NextResponse.json({ error: 'Не удалось проверить доступ' }, { status: 503 });
+    }
     return response;
   }
 
@@ -43,6 +55,6 @@ export async function proxy(req: NextRequest) {
  */
 export const config = {
   matcher: [
-    '/((?!_next|static|favicon.ico|robots.txt|sitemap.xml|logo|screenshots|api/auth|login|signup|register|verify|employees/acceptinvitation).+)',
+    '/((?!_next|static|favicon.ico|robots.txt|sitemap.xml|logo|screenshots|api/auth|login|signup|register|verify|pending-approval|employees/acceptinvitation).+)',
   ],
 };

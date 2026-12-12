@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { revalidatePath } from 'next/cache';
 import { getConnection, sql } from '@/db/connect';
@@ -15,6 +16,7 @@ interface DeleteTaskResult {
  * @param taskId - ID задачи для удаления
  */
 export async function deleteTask(taskId: number): Promise<DeleteTaskResult> {
+  await requireApprovedUser();
   try {
     console.log('🗑️ deleteTask:', { taskId });
 

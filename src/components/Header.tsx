@@ -36,6 +36,7 @@ export default async function Header() {
         </div>
         
         <nav className="flex items-center gap-5">
+          {currentUser?.id === 1 && <Link href="/admin/approvals" className="text-sm underline">Подтверждение пользователей</Link>}
           {currentUser ? (
             <>
               <Link 

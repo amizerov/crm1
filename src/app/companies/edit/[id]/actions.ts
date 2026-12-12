@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -6,6 +7,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 
 export async function updateCompany(formData: FormData) {
+  await requireApprovedUser();
   try {
     // Проверяем авторизацию
     const currentUser = await getCurrentUser();
@@ -102,6 +104,7 @@ export async function updateCompany(formData: FormData) {
 }
 
 export async function deleteCompany(companyId: number) {
+  await requireApprovedUser();
   try {
     // Проверяем авторизацию
     const currentUser = await getCurrentUser();
@@ -153,6 +156,7 @@ export async function deleteCompany(companyId: number) {
 }
 
 export async function getCompanyById(companyId: number) {
+  await requireApprovedUser();
   try {
     const companies = await query(`
       SELECT 

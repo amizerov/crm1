@@ -1,9 +1,11 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 
 export async function getClientsByUserCompany() {
+  await requireApprovedUser();
   const currentUser = await getCurrentUser();
   
   if (!currentUser?.companyId) {
@@ -21,6 +23,7 @@ export async function getClientsByUserCompany() {
 }
 
 export async function getClientsWithPagination(page: number = 1, pageSize: number = 10) {
+  await requireApprovedUser();
   const offset = (page - 1) * pageSize;
   
   // Ограничиваем максимальный размер страницы для безопасности
@@ -78,14 +81,17 @@ export type Status = {
 };
 
 export async function getStatuses(): Promise<Status[]> {
+  await requireApprovedUser();
   return await query('SELECT id, status FROM Status ORDER BY status');
 }
 
 export async function deleteClient(id: number) {
+  await requireApprovedUser();
   await query('DELETE FROM Client WHERE id = @id', { id });
 }
 
 export async function getTotalSum(companyId?: number): Promise<number> {
+  await requireApprovedUser();
   const currentUser = await getCurrentUser();
   
   if (!currentUser) {
@@ -150,6 +156,7 @@ export type AddClientParams = {
 };
 
 export async function addClient(params: AddClientParams) {
+  await requireApprovedUser();
   const sql = `INSERT INTO Client (clientName, description, contacts, statusId, summa, payDate, payType, companyId)
     VALUES (@clientName, @description, @contacts, @statusId, @summa, @payDate, @payType, @companyId)`;
   await query(sql, params);
@@ -168,6 +175,7 @@ export type UpdateClientParams = {
 };
 
 export async function updateClient(params: UpdateClientParams) {
+  await requireApprovedUser();
   const fields = Object.keys(params).filter(key => key !== 'id');
   const setClause = fields.map(key => `${key} = @${key}`).join(', ');
   const sql = `UPDATE Client SET ${setClause} WHERE id = @id`;
@@ -175,6 +183,7 @@ export async function updateClient(params: UpdateClientParams) {
 }
 
 export async function getUserCompanies() {
+  await requireApprovedUser();
   const currentUser = await getCurrentUser();
   
   if (!currentUser) {
@@ -201,6 +210,7 @@ export async function getUserCompanies() {
 }
 
 export async function getClientsByCompany(companyId?: number) {
+  await requireApprovedUser();
   const currentUser = await getCurrentUser();
   
   if (!currentUser) {

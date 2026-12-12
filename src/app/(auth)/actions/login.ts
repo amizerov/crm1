@@ -4,6 +4,7 @@ import { query } from '@/db/connect';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { createSession, destroySession, getSession } from '@/lib/session';
+import { hasUserAccess } from '@/lib/userApproval';
 
 /**
  * Хеширование пароля с помощью bcrypt
@@ -35,7 +36,7 @@ export async function loginAction(formData: FormData) {
     
     // Получаем пользователя из БД
     const userResult = await query(`
-      SELECT id, login, nicName, password, isVerified 
+      SELECT id, login, nicName, password, isVerified, isAprooved
       FROM [Users] 
       WHERE login = @login
     `, { login });
@@ -158,7 +159,7 @@ export async function loginAction(formData: FormData) {
     
     return { 
       success: true, 
-      redirectTo: returnTo || '/tasks/views'
+      redirectTo: hasUserAccess(user) ? (returnTo?.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/tasks/views') : '/pending-approval'
     };
     
   } catch (error) {

@@ -1,10 +1,12 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 import { logTaskHistory } from './taskHistory';
 
 export async function updateTaskOrder(taskId: number, newStatusId: number, newOrder: number) {
+  await requireApprovedUser();
   try {
     console.log('🔧 updateTaskOrder START:', { taskId, newStatusId, newOrder });
     

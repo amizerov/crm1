@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import sql from 'mssql';
 import { getConnection } from '@/db/connect';
@@ -20,6 +21,7 @@ export interface ProjectSecret {
  * Проверка мастер-пароля проекта
  */
 export async function verifyMasterPassword(projectId: number, password: string): Promise<boolean> {
+  await requireApprovedUser();
   try {
     const session = await getSession();
     
@@ -60,6 +62,7 @@ export async function verifyMasterPassword(projectId: number, password: string):
  * Получить все секреты проекта
  */
 export async function getProjectSecrets(projectId: number): Promise<ProjectSecret[]> {
+  await requireApprovedUser();
   try {
     const session = await getSession();
     
@@ -104,6 +107,7 @@ export async function addProjectSecret(
   value: string,
   description?: string
 ): Promise<ProjectSecret> {
+  await requireApprovedUser();
   try {
     const session = await getSession();
     
@@ -174,6 +178,7 @@ export async function updateProjectSecret(
   value: string,
   description?: string
 ): Promise<void> {
+  await requireApprovedUser();
   try {
     const session = await getSession();
     
@@ -206,6 +211,7 @@ export async function updateProjectSecret(
  * Удалить секрет
  */
 export async function deleteProjectSecret(secretId: number): Promise<void> {
+  await requireApprovedUser();
   try {
     const session = await getSession();
     
@@ -228,6 +234,7 @@ export async function deleteProjectSecret(secretId: number): Promise<void> {
  * Логирование доступа к секретам
  */
 export async function logSecretAccess(secretId: number, action: string): Promise<void> {
+  await requireApprovedUser();
   try {
     const session = await getSession();
     

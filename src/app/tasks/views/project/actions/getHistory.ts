@@ -1,10 +1,12 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 import type { TaskHistoryItem } from '../../inbox/actions/getTasksHistory';
 
 export async function getProjectHistory(projectId: number, limit = 200): Promise<TaskHistoryItem[]> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) return [];

@@ -34,6 +34,21 @@ export const sessionOptions: SessionOptions = {
  * Получить текущую сессию
  */
 export async function getSession(): Promise<IronSession<SessionData>> {
+  const session = await getIdentitySession();
+  if (session.isLoggedIn && session.userId) {
+    const { getUserAccess } = await import('./userApproval');
+    if (!await getUserAccess(session.userId)) {
+      // Only the returned object is restricted; retain the identity cookie for the waiting page.
+      session.isLoggedIn = false;
+      session.userId = undefined;
+      session.userNicName = undefined;
+    }
+  }
+  return session;
+}
+
+// Identity alone does not grant access to CRM. Use only for login/logout and the waiting page.
+export async function getIdentitySession(): Promise<IronSession<SessionData>> {
   const cookieStore = await cookies();
   return getIronSession<SessionData>(cookieStore, sessionOptions);
 }
@@ -42,7 +57,7 @@ export async function getSession(): Promise<IronSession<SessionData>> {
  * Создать сессию для пользователя
  */
 export async function createSession(userId: number, userNicName: string) {
-  const session = await getSession();
+  const session = await getIdentitySession();
   session.userId = userId;
   session.userNicName = userNicName;
   session.isLoggedIn = true;
@@ -53,7 +68,7 @@ export async function createSession(userId: number, userNicName: string) {
  * Удалить сессию (logout)
  */
 export async function destroySession() {
-  const session = await getSession();
+  const session = await getIdentitySession();
   session.destroy();
 }
 

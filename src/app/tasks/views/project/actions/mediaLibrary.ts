@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { promises as fs } from 'fs';
 import path from 'path';
@@ -13,6 +14,7 @@ export interface ProjectImage {
 
 // Получить список изображений проекта
 export async function getProjectImages(projectId: number): Promise<{ success: boolean; images?: ProjectImage[]; message?: string }> {
+  await requireApprovedUser();
   try {
     const user = await getCurrentUser();
     if (!user) {
@@ -61,6 +63,7 @@ export async function getProjectImages(projectId: number): Promise<{ success: bo
 
 // Удалить изображение проекта
 export async function deleteProjectImage(projectId: number, imagePath: string): Promise<{ success: boolean; message?: string }> {
+  await requireApprovedUser();
   try {
     const user = await getCurrentUser();
     if (!user) {

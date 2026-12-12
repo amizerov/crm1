@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { writeFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -21,6 +22,7 @@ export async function uploadProjectDocument(
   projectId: number,
   formData: FormData
 ): Promise<UploadDocumentResult> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     

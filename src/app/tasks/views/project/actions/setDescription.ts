@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -7,6 +8,7 @@ import { getCurrentUser } from '@/app/(auth)/actions/login';
  * Обновление описания проекта
  */
 export async function updateProjectDescription(projectId: number, description: string) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     

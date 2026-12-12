@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { connectDB, query } from '@/db/connect';
 import sql from 'mssql';
@@ -13,6 +14,7 @@ export async function updateTaskStatus(
   taskId: number,
   newStatusId: number
 ): Promise<UpdateTaskStatusResult> {
+  await requireApprovedUser();
   try {
     if (!taskId || !newStatusId) {
       return { success: false, error: 'Недостаточно данных' };

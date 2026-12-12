@@ -4,6 +4,7 @@ import { query } from '@/db/connect';
 import { hashPassword } from './login';
 import { sendVerificationEmail } from '@/lib/email';
 import crypto from 'crypto';
+import { createSession } from '@/lib/session';
 
 export async function registerUser(email: string, password: string, fullName: string) {
   try {
@@ -33,9 +34,9 @@ export async function registerUser(email: string, password: string, fullName: st
 
     // 4. Создаем пользователя (НЕ подтвержденный)
     const result = await query(
-      `INSERT INTO [Users] (login, password, fullName, nicName, email, isVerified, dtc) 
+      `INSERT INTO [Users] (login, password, fullName, nicName, email, isVerified, isAprooved, dtc)
        OUTPUT INSERTED.id
-       VALUES (@email, @password, @fullName, @nicName, @email, 0, GETDATE())`,
+       VALUES (@email, @password, @fullName, @nicName, @email, 0, 0, GETDATE())`,
       { email, password: hashedPassword, fullName, nicName }
     );
 
@@ -121,9 +122,9 @@ export async function registerWithInvitation(token: string, password: string, fu
 
     // 5. Создаем пользователя (УЖЕ подтвержденный через приглашение)
     const userResult = await query(
-      `INSERT INTO [Users] (login, password, fullName, nicName, email, isVerified, dtc) 
+      `INSERT INTO [Users] (login, password, fullName, nicName, email, isVerified, isAprooved, dtc)
        OUTPUT INSERTED.id
-       VALUES (@email, @password, @fullName, @nicName, @email, 1, GETDATE())`,
+       VALUES (@email, @password, @fullName, @nicName, @email, 1, 0, GETDATE())`,
       { email, password: hashedPassword, fullName, nicName }
     );
 
@@ -163,19 +164,13 @@ export async function registerWithInvitation(token: string, password: string, fu
     console.log('✅ Invitation marked as accepted');
 
     // 9. Создаем сессию (устанавливаем cookie)
-    const { cookies } = await import('next/headers');
-    (await cookies()).set('userId', userId.toString(), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 // 30 дней
-    });
+    await createSession(userId, nicName);
     console.log('🍪 Session cookie set for user:', userId);
 
     return { 
       success: true, 
-      redirect: '/dashboard',
-      message: `Добро пожаловать в ${invitation.companyName}! Вы успешно присоединились как ${invitation.role === 'Partner' ? 'партнёр' : 'сотрудник'}.` 
+      redirect: '/pending-approval',
+      message: 'Регистрация завершена. Ожидайте одобрения администратором.'
     };
 
   } catch (error) {

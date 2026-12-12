@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { redirect } from 'next/navigation';
 import { query } from '@/db/connect';
@@ -16,6 +17,7 @@ function getRows(result: any) {
 }
 
 export async function deleteProject(id: number): Promise<{ success: boolean; error?: string }> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     
@@ -62,6 +64,7 @@ export async function deleteProject(id: number): Promise<{ success: boolean; err
 }
 
 export async function getProjectAccessEmployees(projectId: number): Promise<ProjectAccessEmployee[]> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
 
@@ -114,6 +117,7 @@ export async function updateProjectAccess(
   projectId: number,
   employeeIds: number[]
 ): Promise<{ success: boolean; error?: string }> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
 

@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { connectDB, query } from '@/db/connect';
 import sql from 'mssql';
@@ -10,6 +11,7 @@ interface DeleteTaskFromKanbanResult {
 }
 
 export async function deleteTaskFromKanban(taskId: number): Promise<DeleteTaskFromKanbanResult> {
+  await requireApprovedUser();
   try {
     // Получаем информацию о задаче перед удалением для истории
     const taskInfo = await query(`

@@ -1,4 +1,5 @@
 'use server'
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect'
 import { getCurrentUser } from '@/app/(auth)/actions/login'
@@ -10,6 +11,7 @@ export interface UserCompany {
 }
 
 export async function getUserCompanies(): Promise<UserCompany[]> {
+  await requireApprovedUser();
   const currentUser = await getCurrentUser()
   if (!currentUser) {
     throw new Error('Пользователь не авторизован')

@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 
@@ -67,6 +68,7 @@ function buildTaskHierarchy(tasks: any[]): Task[] {
 }
 
 export async function getCompleted(executorId?: number): Promise<Task[]> {
+  await requireApprovedUser();
   try {
     console.log('getCompleted вызван с executorId:', executorId);
     

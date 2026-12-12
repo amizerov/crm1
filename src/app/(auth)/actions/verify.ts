@@ -61,7 +61,7 @@ export async function verifyEmail(token: string) {
     console.log('🗑️ Token deleted, Delete result:', deleteResult);
 
     console.log('=== ВЕРИФИКАЦИЯ EMAIL ЗАВЕРШЕНА УСПЕШНО ===');
-    return { success: true, message: 'Email успешно подтвержден! Теперь вы можете войти в систему.' };
+    return { success: true, message: 'Email успешно подтвержден! Войдите в систему и ожидайте одобрения регистрации администратором.' };
 
   } catch (error) {
     console.error('❌ Verification error:', error);

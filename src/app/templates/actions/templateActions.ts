@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
@@ -9,6 +10,7 @@ interface CreateTemplateInput {
 }
 
 export async function createTemplate(input: CreateTemplateInput) {
+  await requireApprovedUser();
   try {
     const { templName, description } = input;
 
@@ -36,6 +38,7 @@ export async function createTemplate(input: CreateTemplateInput) {
 }
 
 export async function updateTemplate(templateId: number, input: CreateTemplateInput) {
+  await requireApprovedUser();
   try {
     const { templName, description } = input;
 
@@ -63,6 +66,7 @@ export async function updateTemplate(templateId: number, input: CreateTemplateIn
 }
 
 export async function deleteTemplate(templateId: number) {
+  await requireApprovedUser();
   try {
     // Сначала удаляем все процессы шаблона
     await query(

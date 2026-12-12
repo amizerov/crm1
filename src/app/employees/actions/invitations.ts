@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -23,6 +24,7 @@ interface CreateInvitationParams {
  * Только партнёры компании (те, у кого есть запись в User_Company) могут приглашать других
  */
 export async function createInvitation({ email, companyId, role }: CreateInvitationParams) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
@@ -296,6 +298,7 @@ export async function getInvitationByToken(token: string) {
  * Создаёт записи Employee и User_Company (если роль Partner)
  */
 export async function acceptInvitation(token: string) {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser) {

@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -18,6 +19,7 @@ interface QuickAddTaskResult {
 }
 
 export async function quickAddTask(payload: QuickAddTaskInput): Promise<QuickAddTaskResult> {
+  await requireApprovedUser();
   try {
     const { taskName, statusId, companyId, projectId } = payload;
 

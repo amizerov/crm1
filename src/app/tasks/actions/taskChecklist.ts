@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
@@ -20,6 +21,7 @@ export interface ChecklistItem {
  * Получить все пункты чеклиста для задачи
  */
 export async function getTaskChecklist(taskId: number): Promise<ChecklistItem[]> {
+  await requireApprovedUser();
   try {
     const result = await query(`
       SELECT 
@@ -63,6 +65,7 @@ export async function addChecklistItem(
   description: string,
   userId: number
 ): Promise<void> {
+  await requireApprovedUser();
   try {
     // Получаем максимальный orderInList для этой задачи
     const maxOrderResult = await query(`
@@ -103,6 +106,7 @@ export async function updateChecklistItem(
   itemId: number,
   description: string
 ): Promise<void> {
+  await requireApprovedUser();
   try {
     // Получаем старое значение и taskId
     const oldItemResult = await query(`
@@ -147,6 +151,7 @@ export async function toggleChecklistItem(
   itemId: number,
   isCompleted: boolean
 ): Promise<void> {
+  await requireApprovedUser();
   try {
     // Получаем taskId и description
     const itemResult = await query(`
@@ -187,6 +192,7 @@ export async function toggleChecklistItem(
  * Удалить пункт чеклиста
  */
 export async function deleteChecklistItem(itemId: number): Promise<void> {
+  await requireApprovedUser();
   try {
     // Получаем taskId и orderInList удаляемого пункта
     const itemResult = await query(`
@@ -244,6 +250,7 @@ export async function reorderChecklistItems(
   itemId: number,
   newOrder: number
 ): Promise<void> {
+  await requireApprovedUser();
   try {
     // Получаем текущий порядок
     const currentResult = await query(`

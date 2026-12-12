@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { readdir, stat } from 'fs/promises';
 import { join } from 'path';
@@ -15,6 +16,7 @@ export interface MigrationResult {
 }
 
 export async function migrateProjectDocuments(): Promise<MigrationResult> {
+  await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
     

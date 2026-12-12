@@ -1,4 +1,5 @@
 'use server'
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { StatusTask } from '@/app/projects/actions/statusActions';
@@ -8,6 +9,7 @@ import { StatusTask } from '@/app/projects/actions/statusActions';
  * @param projectId - ID проекта (если не указан, возвращаются статусы по умолчанию, где projectId IS NULL)
  */
 export async function getTaskStatuses(projectId?: number): Promise<StatusTask[]> {
+  await requireApprovedUser();
   try {
     let result;
     

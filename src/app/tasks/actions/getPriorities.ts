@@ -1,4 +1,5 @@
 'use server'
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 
@@ -9,6 +10,7 @@ type Priority = {
 };
 
 export async function getPriorities(): Promise<Priority[]> {
+  await requireApprovedUser();
   try {
     const result = await query(`
       SELECT id, priority, priorityEng

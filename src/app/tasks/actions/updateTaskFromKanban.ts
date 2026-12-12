@@ -1,4 +1,5 @@
 'use server';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { connectDB } from '@/db/connect';
 import sql from 'mssql';
@@ -23,6 +24,7 @@ interface UpdateTaskFromKanbanResult {
 }
 
 export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Promise<UpdateTaskFromKanbanResult> {
+  await requireApprovedUser();
   try {
     // Получаем старые значения для сравнения
     const oldTask = await query(`
