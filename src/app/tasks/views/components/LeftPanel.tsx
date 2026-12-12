@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useTheme } from '@/providers/ThemeProvider';
+import SidebarProfile from './SidebarProfile';
 
 interface UserCompany {
   id: number;
@@ -14,6 +16,9 @@ interface Project {
 }
 
 interface LeftPanelProps {
+  currentUserName: string;
+  onlyMyTasks: boolean;
+  onToggleMyTasks: () => void;
   userCompanies: UserCompany[];
   selectedCompanyId: number;
   onCompanyChange: (companyId: number) => void;
@@ -28,6 +33,9 @@ interface LeftPanelProps {
 }
 
 export default function LeftPanel({ 
+  currentUserName,
+  onlyMyTasks,
+  onToggleMyTasks,
   userCompanies, 
   selectedCompanyId, 
   onCompanyChange,
@@ -40,6 +48,8 @@ export default function LeftPanel({
   unreadCount = 0,
   onCloseTaskDetails
 }: LeftPanelProps) {
+  const { toggleTheme } = useTheme();
+
   return (
     <div className="w-64 h-full bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 flex flex-col flex-shrink-0">
       <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
@@ -57,16 +67,19 @@ export default function LeftPanel({
             <span>Главная</span>
           </Link>
           
-          <Link 
-            href="/tasks/views" 
-            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors group"
-            onClick={() => onCloseTaskDetails?.()}
+          <button
+            type="button"
+            aria-pressed={onlyMyTasks}
+            title={onlyMyTasks ? 'Показать все задачи' : 'Показать задачи, назначенные мне'}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors group cursor-pointer ${onlyMyTasks ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+            onClick={onToggleMyTasks}
           >
             <svg className="w-4 h-4 text-gray-500 group-hover:text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
             </svg>
             <span>Мои задачи</span>
-          </Link>
+            {onlyMyTasks && <span className="ml-auto" aria-hidden="true">✓</span>}
+          </button>
           
           <button
             onClick={() => {
@@ -192,8 +205,25 @@ export default function LeftPanel({
         </div>
       </div>
 
+      <div className="p-4">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label="Переключить светлую и тёмную тему"
+          title="Переключить тему"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors shadow-lg cursor-pointer"
+        >
+          <svg className="hidden dark:block w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg className="block dark:hidden w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+      </div>
+
       {/* Дополнительные фильтры можно добавить здесь */}
-      <div className="flex-1 p-4 overflow-y-auto">
+      <div className="flex-1 min-h-0 p-4 overflow-y-auto">
         {isPending && (
           <div className="text-center py-4">
             <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-gray-300 border-t-blue-500"></div>
@@ -201,6 +231,7 @@ export default function LeftPanel({
           </div>
         )}
       </div>
+      <SidebarProfile name={currentUserName} />
     </div>
   );
 }

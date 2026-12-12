@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { Task } from '@/app/tasks/types';
 import { TaskHistoryItem, markHistoryAsViewed, markAllHistoryAsViewed } from './actions/getTasksHistory';
@@ -12,7 +12,7 @@ interface InboxViewProps {
   tasksStatsMap: Map<number, { daysFromCreation: number; currentStatus: string }>;
 }
 
-export default function InboxView({ tasks, currentUserId, tasksHistory, tasksStatsMap }: InboxViewProps) {
+export default function InboxView({ currentUserId, tasksHistory }: InboxViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   
@@ -53,7 +53,7 @@ export default function InboxView({ tasks, currentUserId, tasksHistory, tasksSta
                 Входящие
               </h1>
               <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                События, которые требуют вашего внимания.
+                Действия других пользователей в задачах, назначенных вам.
               </p>
             </div>
           </div>
@@ -91,17 +91,16 @@ export default function InboxView({ tasks, currentUserId, tasksHistory, tasksSta
           <div className="flex flex-col items-center justify-center h-full text-center">
             <div className="text-6xl mb-4">📭</div>
             <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">
-              Для вас нет новых сообщений
+              Нет новых действий других пользователей в ваших задачах
             </h3>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700">
             {sortedHistory.map(item => (
               <HistoryCard 
                 key={item.id} 
                 item={item} 
                 currentUserId={currentUserId}
-                taskStats={tasksStatsMap.get(item.taskId)}
               />
             ))}
           </div>
@@ -113,12 +112,10 @@ export default function InboxView({ tasks, currentUserId, tasksHistory, tasksSta
 
 function HistoryCard({ 
   item, 
-  currentUserId, 
-  taskStats 
+  currentUserId,
 }: { 
   item: TaskHistoryItem; 
   currentUserId: number;
-  taskStats?: { daysFromCreation: number; currentStatus: string };
 }) {
   const router = useRouter();
   
@@ -130,10 +127,7 @@ function HistoryCard({
   // Определяем, является ли задача завершённой
   const isCompleted = 
     item.actionType === 'status_changed' && 
-    (item.statusName?.toLowerCase().includes('done') ||
-     item.statusName?.toLowerCase().includes('completed') ||
-     item.statusName?.toLowerCase().includes('выполнено') ||
-     item.statusName?.toLowerCase().includes('завершено'));
+    /^(done|completed|выполнено|завершено)$/i.test(item.newValue || '');
 
   // Обработчик клика на карточку
   const handleClick = async (e: React.MouseEvent) => {
@@ -159,7 +153,7 @@ function HistoryCard({
       case 'executor_changed': return '👤';
       case 'priority_changed': return '⚡';
       case 'deadline_changed': return '📅';
-      case 'startdate_changed': return '�';
+      case 'startdate_changed': return '📅';
       case 'name_changed': return '✏️';
       case 'description_changed': return '📝';
       case 'document_added': return '📎';
@@ -197,95 +191,30 @@ function HistoryCard({
   };
 
   return (
-    <div
+    <button
+      type="button"
       onClick={handleClick}
-      className={`block p-4 rounded-lg border transition-all cursor-pointer ${
-        isAssignedToMe
-          ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-300 dark:border-blue-700 hover:border-blue-400 dark:hover:border-blue-600'
-          : isCompleted
-          ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700 hover:border-green-400 dark:hover:border-green-600'
-          : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-600'
-      }`}
+      className="w-full flex items-start gap-3 px-4 py-3 text-left border-b border-gray-200 dark:border-gray-700 hover:bg-blue-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
     >
-      <div className="flex items-start gap-3">
-        {/* Icon */}
-        <div className="flex-shrink-0 mt-1 text-2xl">
-          {getActionIcon()}
+      <span className="shrink-0 text-lg" aria-hidden="true">{getActionIcon()}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">#{item.taskId}</span>
+          <span className="truncate text-sm font-medium text-gray-900 dark:text-gray-100" title={item.taskName}>
+            {item.taskName}
+          </span>
         </div>
-
-        {/* Content */}
-        <div className="flex-1 min-w-0">
-          {/* Task Name & Status */}
-          <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-              {item.taskName}
-            </h3>
-            {item.statusName && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
-                {item.statusName}
-              </span>
-            )}
-            {isAssignedToMe && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-600 text-white">
-                Назначено вам
-              </span>
-            )}
-            {isCompleted && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-600 text-white">
-                Завершено
-              </span>
-            )}
-          </div>
-
-          {/* Action Description */}
-          <p className="text-sm text-gray-700 dark:text-gray-300 mb-2">
-            <span className="font-medium">{item.userFullName || item.userName || 'Пользователь'}</span>
-            {' '}{item.description}
-          </p>
-
-          {/* Meta Info */}
-          <div className="flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400 flex-wrap">
-            {item.projectName && (
-              <span className="flex items-center gap-1">
-                📁 {item.projectName}
-              </span>
-            )}
-            {item.priorityName && (
-              <span className="flex items-center gap-1">
-                ⚡ {item.priorityName}
-              </span>
-            )}
-            {item.executorName && (
-              <span className="flex items-center gap-1">
-                👤 {item.executorName}
-              </span>
-            )}
-            <span className="flex items-center gap-1">
-              🕒 {formatTime(item.dtc)}
-            </span>
-          </div>
-
-          {/* Task Statistics */}
-          {taskStats && (
-            <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-700">
-              <div className="flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400">
-                <span className="flex items-center gap-1" title="Текущий статус">
-                  🏷️ {taskStats.currentStatus}
-                </span>
-                <span className="flex items-center gap-1" title="Дней с создания">
-                  📅 {taskStats.daysFromCreation} {taskStats.daysFromCreation === 1 ? 'день' : taskStats.daysFromCreation < 5 ? 'дня' : 'дней'}
-                </span>
-                {item.createdAt && (
-                  <span className="flex items-center gap-1" title="Дата создания">
-                    ✨ {new Date(item.createdAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        <p className="m-0 mt-0.5 text-sm text-gray-700 dark:text-gray-300 break-words">
+          <span className="font-medium">{item.userFullName || item.userName || 'Пользователь'}</span>
+          {' '}{item.description}
+        </p>
+        {item.projectName && (
+          <span className="text-xs text-gray-500 dark:text-gray-400">{item.projectName}</span>
+        )}
       </div>
-    </div>
+      <time dateTime={item.dtc} title={new Date(item.dtc).toLocaleString('ru-RU')} className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+        {formatTime(item.dtc)}
+      </time>
+    </button>
   );
 }
-

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { getTasks } from '../actions/getTasks';
 import { getProjectsByCompanyForFilter } from '../actions/getProjects';
 import { getTaskStatuses } from '../actions/getTaskStatuses';
@@ -13,6 +14,7 @@ import TaskGanttDiagram from './gantt/TaskGanttDiagram';
 import InboxView from './inbox/InboxView';
 import ProjectView from './project/ProjectView';
 import { StatusTask } from '@/app/projects/actions/statusActions';
+import { filterTasksByEmployees } from '@/lib/taskFilters';
 
 type ViewMode = 'list' | 'desk' | 'gantt' | 'inbox' | 'project';
 
@@ -46,6 +48,8 @@ interface UserCompany {
 }
 
 interface TaskViewLayoutProps {
+  currentUserName: string;
+  currentEmployeeIds: number[];
   initialTasks: Task[];
   userCompanies: UserCompany[];
   statuses: StatusTask[];
@@ -56,6 +60,8 @@ interface TaskViewLayoutProps {
 }
 
 export default function TaskViewLayout({ 
+  currentUserName,
+  currentEmployeeIds,
   initialTasks, 
   userCompanies, 
   statuses,
@@ -64,6 +70,7 @@ export default function TaskViewLayout({
   unreadCount,
   tasksStatsMap
 }: TaskViewLayoutProps) {
+  const router = useRouter();
   // Общее состояние для всех видов
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [allTasks, setAllTasks] = useState<Task[]>(initialTasks);
@@ -82,6 +89,7 @@ export default function TaskViewLayout({
   
   // Состояние UI
   const [currentView, setCurrentView] = useState<ViewMode>('desk'); // ✅ Канбан по умолчанию
+  const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [isLeftPanelVisible, setIsLeftPanelVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(true); // ✅ Полный экран по умолчанию
 
@@ -92,6 +100,7 @@ export default function TaskViewLayout({
       const savedView = localStorage.getItem('taskView') as ViewMode;
       const savedLeftPanelVisible = localStorage.getItem('leftPanelVisible');
       const savedFullscreen = localStorage.getItem('taskFullscreen');
+      setOnlyMyTasks(localStorage.getItem(`onlyMyTasks:${currentUserId}`) === 'true');
       
       if (savedView && ['list', 'desk', 'gantt', 'inbox', 'project'].includes(savedView)) {
         setCurrentView(savedView);
@@ -199,6 +208,7 @@ export default function TaskViewLayout({
 
   // Обработчики изменений (БЕЗ перерисовки всего компонента)
   const handleViewChange = (view: ViewMode) => {
+    if (view === 'inbox') router.refresh();
     setCurrentView(view);
     localStorage.setItem('taskView', view);
     // Автоматически закрываем панель деталей задачи при смене вида
@@ -238,6 +248,16 @@ export default function TaskViewLayout({
   };
 
   // UI обработчики
+  const toggleMyTasks = () => {
+    const enabled = !onlyMyTasks;
+    setOnlyMyTasks(enabled);
+    localStorage.setItem(`onlyMyTasks:${currentUserId}`, String(enabled));
+    setSelectedTask(null);
+    if (currentView === 'inbox' || currentView === 'project') {
+      handleViewChange('desk');
+    }
+  };
+
   const toggleLeftPanel = () => {
     setIsLeftPanelVisible(prev => {
       const newValue = !prev;
@@ -282,7 +302,7 @@ export default function TaskViewLayout({
     }
 
     const commonProps = {
-      tasks,
+      tasks: onlyMyTasks ? filterTasksByEmployees(tasks, currentEmployeeIds) : tasks,
       statuses: currentStatuses,
       onTaskClick: handleTaskClick,
       isPending,
@@ -298,7 +318,7 @@ export default function TaskViewLayout({
       case 'list':
         return <TaskList {...commonProps} />;
       case 'desk':
-        return <KanbanBoard {...commonProps} />;
+        return <KanbanBoard {...commonProps} tasks={onlyMyTasks ? commonProps.tasks.map(task => ({ ...task, level: 0 })) : commonProps.tasks} />;
       case 'gantt':
         return <TaskGanttDiagram {...commonProps} />;
       case 'inbox':
@@ -340,6 +360,7 @@ export default function TaskViewLayout({
         {/* Left Panel - НЕ перерисовывается при смене вида */}
         {isLeftPanelVisible && (
           <LeftPanel 
+            currentUserName={currentUserName}
             userCompanies={userCompanies}
             selectedCompanyId={selectedCompanyId}
             onCompanyChange={handleCompanyChange}
@@ -349,6 +370,8 @@ export default function TaskViewLayout({
             isPending={isPending}
             onViewChange={handleViewChange}
             currentView={currentView}
+            onlyMyTasks={onlyMyTasks}
+            onToggleMyTasks={toggleMyTasks}
             unreadCount={unreadCount}
             onCloseTaskDetails={() => setSelectedTask(null)}
           />

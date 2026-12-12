@@ -1,4 +1,4 @@
-'use server';
+﻿'use server';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
@@ -87,22 +87,8 @@ export async function getTasksHistory(limit: number = 50): Promise<TaskHistoryIt
       WHERE t.id IS NOT NULL
         AND (th.isViewed = 0 OR th.isViewed IS NULL)
         AND th.userId <> @userId
-        AND (
-          (th.actionType IN ('assigned', 'executor_changed') AND e.userId = @userId)
-          OR (th.actionType IN ('comment_added', 'comment_edited') AND (e.userId = @userId OR t.userId = @userId))
-          OR (th.actionType IN ('priority_changed', 'deadline_changed') AND e.userId = @userId)
-          OR (
-            th.actionType = 'status_changed'
-            AND e.userId = @userId
-            AND (
-              LOWER(COALESCE(th.newValue, '')) LIKE N'%доработ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE N'%возвращ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%reopen%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%returned%'
-            )
-          )
-        )
-      ORDER BY th.dtc DESC
+        AND e.userId = @userId
+      ORDER BY th.dtc DESC, th.id DESC
     `, { limit, userId: currentUser.id });
 
     return result || [];
@@ -246,21 +232,7 @@ export async function markHistoryAsViewed(historyId: number) {
       LEFT JOIN Employee e ON t.executorId = e.id
       WHERE th.id = @historyId
         AND th.userId <> @userId
-        AND (
-          (th.actionType IN ('assigned', 'executor_changed') AND e.userId = @userId)
-          OR (th.actionType IN ('comment_added', 'comment_edited') AND (e.userId = @userId OR t.userId = @userId))
-          OR (th.actionType IN ('priority_changed', 'deadline_changed') AND e.userId = @userId)
-          OR (
-            th.actionType = 'status_changed'
-            AND e.userId = @userId
-            AND (
-              LOWER(COALESCE(th.newValue, '')) LIKE N'%доработ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE N'%возвращ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%reopen%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%returned%'
-            )
-          )
-        )
+        AND e.userId = @userId
     `, { historyId, userId: currentUser.id });
 
     return { success: true };
@@ -286,21 +258,7 @@ export async function markAllHistoryAsViewed() {
       LEFT JOIN Employee e ON t.executorId = e.id
       WHERE (th.isViewed = 0 OR th.isViewed IS NULL)
         AND th.userId <> @userId
-        AND (
-          (th.actionType IN ('assigned', 'executor_changed') AND e.userId = @userId)
-          OR (th.actionType IN ('comment_added', 'comment_edited') AND (e.userId = @userId OR t.userId = @userId))
-          OR (th.actionType IN ('priority_changed', 'deadline_changed') AND e.userId = @userId)
-          OR (
-            th.actionType = 'status_changed'
-            AND e.userId = @userId
-            AND (
-              LOWER(COALESCE(th.newValue, '')) LIKE N'%доработ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE N'%возвращ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%reopen%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%returned%'
-            )
-          )
-        )
+        AND e.userId = @userId
     `, { userId: currentUser.id });
 
     return { success: true };
@@ -325,21 +283,7 @@ export async function getUnreadHistoryCount(): Promise<number> {
       LEFT JOIN Employee e ON t.executorId = e.id
       WHERE (th.isViewed = 0 OR th.isViewed IS NULL)
         AND th.userId <> @userId
-        AND (
-          (th.actionType IN ('assigned', 'executor_changed') AND e.userId = @userId)
-          OR (th.actionType IN ('comment_added', 'comment_edited') AND (e.userId = @userId OR t.userId = @userId))
-          OR (th.actionType IN ('priority_changed', 'deadline_changed') AND e.userId = @userId)
-          OR (
-            th.actionType = 'status_changed'
-            AND e.userId = @userId
-            AND (
-              LOWER(COALESCE(th.newValue, '')) LIKE N'%доработ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE N'%возвращ%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%reopen%'
-              OR LOWER(COALESCE(th.newValue, '')) LIKE '%returned%'
-            )
-          )
-        )
+        AND e.userId = @userId
     `, { userId: currentUser.id });
 
     return result && result[0] ? result[0].count : 0;

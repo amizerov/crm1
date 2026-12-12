@@ -112,12 +112,13 @@ export default async function TasksPage() {
   }
 
   // Если все проверки пройдены - загружаем данные для задач
-  const [initialTasks, userCompanies, statuses, tasksHistory, unreadCount] = await Promise.all([
+  const [initialTasks, userCompanies, statuses, tasksHistory, unreadCount, currentEmployees] = await Promise.all([
     getTasks(),
     getUserCompanies(),
     getTaskStatuses(),
     getTasksHistory(),
-    getUnreadHistoryCount()
+    getUnreadHistoryCount(),
+    query('SELECT id FROM Employee WHERE userId = @userId', { userId: currentUser.id })
   ]);
 
   // Получаем уникальные taskId из истории и загружаем статистику
@@ -130,6 +131,8 @@ export default async function TasksPage() {
       userCompanies={userCompanies}
       statuses={statuses}
       currentUserId={currentUser.id}
+      currentUserName={currentUser.nicName || currentUser.fullName || currentUser.login || 'Пользователь'}
+      currentEmployeeIds={currentEmployees.map(employee => Number(employee.id))}
       tasksHistory={tasksHistory}
       unreadCount={unreadCount}
       tasksStatsMap={tasksStatsMap}

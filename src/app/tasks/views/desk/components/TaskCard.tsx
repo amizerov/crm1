@@ -2,7 +2,7 @@
 
 import { MouseEvent } from 'react';
 import { getContrastTextColor } from '@/lib/colorContrast';
-import { getPriorityColor, formatDate } from './taskUtils';
+import { getPriorityBadgeColor, formatDate } from './taskUtils';
 
 interface Task {
   id: number;
@@ -52,7 +52,7 @@ export default function TaskCard({
   const getCardStyle = () => {
     const baseStyle = {
       borderRadius: '8px',
-      padding: '16px',
+      padding: '10px',
       boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)',
       border: '2px solid #e5e7eb', // Всегда серый бордер
       cursor: 'pointer',
@@ -96,48 +96,46 @@ export default function TaskCard({
         }
       `}
     >
+      {task.priorityName && (
+        <span
+          title={`Приоритет: ${task.priorityName}`}
+          aria-label={`Приоритет: ${task.priorityName}`}
+          className="absolute top-2.5 right-2.5 h-3 w-3 rounded-full ring-2 ring-white shadow-sm"
+          style={{ backgroundColor: getPriorityBadgeColor(task.priorityName) }}
+        />
+      )}
+
       {/* Индикатор обновления */}
       {isUpdating && (
-        <div className="absolute top-2 right-2">
+        <div className="absolute top-2 right-7">
           <div className="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
         </div>
       )}
       
       {/* Название задачи */}
-      <h4 className={`font-medium mb-2 line-clamp-2 pr-6 ${task.typeColor ? '' : 'text-gray-900 dark:text-gray-100'}`}>
+      <h4
+        title={task.taskName}
+        className={`m-0 mb-1.5 text-[13px] leading-[18px] font-medium line-clamp-3 break-words ${isUpdating ? 'pr-10' : task.priorityName ? 'pr-5' : ''} ${task.typeColor ? '' : 'text-gray-900 dark:text-gray-100'}`}
+      >
         {task.taskName}
       </h4>
 
-      {/* Приоритет */}
-      {task.priorityName && (
-        <div className="mb-2">
-          <span className={`text-xs px-2 py-1 rounded ${getPriorityColor(task.priorityName)}`}>
-            {task.priorityName}
-          </span>
-        </div>
-      )}
-
-      {/* Дедлайн и исполнитель */}
-      <div className={`flex items-center justify-between text-xs ${task.typeColor ? '' : 'text-gray-600 dark:text-gray-400'}`}>
-        {task.dedline && (
-          <div className="flex items-center gap-1">
-            <span>📅</span>
-            <span>{formatDate(task.dedline)}</span>
-          </div>
-        )}
+      {/* Номер и исполнитель */}
+      <div className={`flex items-center gap-2 text-[11px] leading-4 ${task.typeColor ? '' : 'text-gray-600 dark:text-gray-400'}`}>
+        <span className="shrink-0">#{task.id}</span>
         {task.executorName && (
-          <div className="flex items-center gap-1">
+          <div className="ml-auto flex min-w-0 items-center gap-1" title={task.executorName}>
             <span>👤</span>
-            <span className="truncate max-w-[100px]">{task.executorName}</span>
+            <span className="truncate">{task.executorName}</span>
           </div>
         )}
       </div>
 
-      {/* Подзадачи */}
-      {task.hasChildren && (
-        <div className={`mt-2 text-xs ${task.typeColor ? '' : 'text-blue-600 dark:text-blue-400'}`}>
-          📋 Есть подзадачи
-        </div>
+      {(task.dedline || task.hasChildren) && (
+      <div className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 ${task.typeColor ? '' : 'text-gray-500 dark:text-gray-400'}`}>
+        {task.dedline && <span>📅 {formatDate(task.dedline)}</span>}
+        {task.hasChildren && <span title="Есть подзадачи">📋 Подзадачи</span>}
+      </div>
       )}
     </div>
   );

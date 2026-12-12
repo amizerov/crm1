@@ -158,7 +158,7 @@ export async function loginAction(formData: FormData) {
     
     return { 
       success: true, 
-      redirectTo: returnTo || '/dashboard' 
+      redirectTo: returnTo || '/tasks/views'
     };
     
   } catch (error) {

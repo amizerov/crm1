@@ -180,7 +180,7 @@ export default function StatusColumn({
       <div className="flex-1 relative" style={{ minHeight: 0 }}>
         <div 
           ref={scrollContainerRef}
-          className="absolute inset-0 overflow-y-auto p-4 hide-scrollbar" 
+          className="absolute inset-0 overflow-y-auto p-2 hide-scrollbar"
           data-tasks-container
         >
         {isPending && tasks.length === 0 ? (
@@ -198,7 +198,7 @@ export default function StatusColumn({
             </div>
           </>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2">
             {tasks.map((task, index) => {
               const isUpdating = updatingTasks.has(task.id);
               const showInsertionLine = 

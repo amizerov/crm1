@@ -9,6 +9,17 @@ export const getPriorityColor = (priorityName?: string) => {
   }
 };
 
+export const getPriorityBadgeColor = (priorityName?: string) => {
+  switch (priorityName) {
+    case 'Низкий': return '#22c55e';
+    case 'Средний': return '#eab308';
+    case 'Высокий': return '#f97316';
+    case 'Срочный': return '#ef4444';
+    case 'Караул': return '#db2777';
+    default: return '#64748b';
+  }
+};
+
 export const formatDate = (dateStr?: string) => {
   if (!dateStr) return null;
   const date = new Date(dateStr);

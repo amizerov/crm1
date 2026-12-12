@@ -496,11 +496,11 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
               }
             `}
           >
-            Документы
-            {documentCount?.taskId === task.id && (
+            Файлы
+            {documentCount?.taskId === task.id && documentCount.count > 0 && (
               <span
-                className="ml-2 inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-blue-100 px-1.5 text-xs font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-100"
-                aria-label={`Количество документов: ${documentCount.count}`}
+                className="ml-1.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-blue-100 px-1 text-[10px] leading-none font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-100"
+                aria-label={`Количество файлов: ${documentCount.count}`}
               >
                 {documentCount.count}
               </span>

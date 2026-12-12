@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     if (currentUser) {
         // Если пользователь уже авторизован, перенаправляем на нужную страницу
         const params = await searchParams;
-        const returnTo = params.returnTo || '/dashboard';
+        const returnTo = params.returnTo || '/tasks/views';
         redirect(returnTo);
     }
 

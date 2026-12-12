@@ -5,7 +5,7 @@ import Slider from '@/components/Slider';
 
 export default async function HomePage() {
   const currentUser = await getCurrentUser();
-  if (currentUser) redirect('/dashboard');
+  if (currentUser) redirect('/tasks/views');
 
   return (
     <main className="min-h-[80vh] flex items-center justify-center px-4 py-8">
