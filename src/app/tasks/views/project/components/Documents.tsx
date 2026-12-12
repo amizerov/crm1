@@ -266,7 +266,7 @@ export default function Documents({
               </div>
               <div className="flex items-center space-x-2 ml-4 flex-shrink-0">
                 <a
-                  href={doc.filePath}
+                  href={`/api/files/${doc.source}/${doc.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900 rounded-lg transition-colors cursor-pointer"
@@ -279,7 +279,7 @@ export default function Documents({
                   </svg>
                 </a>
                 <a
-                  href={doc.filePath}
+                  href={`/api/files/${doc.source}/${doc.id}?download=1`}
                   download={doc.originalName}
                   className="p-2 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900 rounded-lg transition-colors cursor-pointer"
                   title="Скачать"

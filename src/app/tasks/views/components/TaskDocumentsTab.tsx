@@ -369,7 +369,7 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
 
                 {/* Просмотр зависит от поддержки формата браузером. */}
                 <a
-                  href={doc.filePath}
+                  href={`/api/files/task/${doc.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={event => event.stopPropagation()}
@@ -385,7 +385,7 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
 
                 {/* Кнопка скачивания */}
                 <a
-                  href={doc.filePath}
+                  href={`/api/files/task/${doc.id}?download=1`}
                   download={doc.originalName}
                   onClick={event => event.stopPropagation()}
                   className="flex-shrink-0 p-2 rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 transition-colors cursor-pointer"
