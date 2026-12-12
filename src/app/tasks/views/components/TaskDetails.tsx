@@ -13,6 +13,7 @@ import { getTaskTypes } from '../actions/taskTypes';
 import TaskDetailsTab from './TaskDetailsTab';
 import TaskActionsTab from './TaskActionsTab';
 import TaskDocumentsTab from './TaskDocumentsTab';
+import { getTaskDocuments } from '../../actions/taskDocuments';
 import TaskHistoryTab from './TaskHistoryTab';
 
 type TabType = 'details' | 'actions' | 'documents' | 'history';
@@ -116,6 +117,15 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   
   // Состояние табов
   const [activeTab, setActiveTab] = useState<TabType>('details');
+  const [documentCount, setDocumentCount] = useState<{ taskId: number; count: number } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getTaskDocuments(task.id).then(documents => {
+      if (!cancelled) setDocumentCount({ taskId: task.id, count: documents.length });
+    }).catch(error => console.error('Ошибка загрузки количества документов:', error));
+    return () => { cancelled = true; };
+  }, [task.id]);
   
   // Состояние модала подтверждения удаления
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -487,6 +497,14 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             `}
           >
             Документы
+            {documentCount?.taskId === task.id && (
+              <span
+                className="ml-2 inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-blue-100 px-1.5 text-xs font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-100"
+                aria-label={`Количество документов: ${documentCount.count}`}
+              >
+                {documentCount.count}
+              </span>
+            )}
           </button>
           <button
             onClick={() => setActiveTab('history')}
@@ -679,7 +697,11 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
 
         {/* Вкладка Документы */}
         {activeTab === 'documents' && (
-          <TaskDocumentsTab taskId={task.id} />
+          <TaskDocumentsTab
+            key={task.id}
+            taskId={task.id}
+            onCountChange={count => setDocumentCount({ taskId: task.id, count })}
+          />
         )}
 
         {/* Вкладка История */}

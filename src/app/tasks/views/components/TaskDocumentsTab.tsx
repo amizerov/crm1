@@ -5,6 +5,7 @@ import { uploadTaskDocument, deleteTaskDocument, getTaskDocuments } from '../../
 
 interface TaskDocumentsTabProps {
   taskId: number;
+  onCountChange?: (count: number) => void;
 }
 
 interface Document {
@@ -18,7 +19,7 @@ interface Document {
   uploadedByName: string;
 }
 
-export default function TaskDocumentsTab({ taskId }: TaskDocumentsTabProps) {
+export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocumentsTabProps) {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -43,6 +44,7 @@ export default function TaskDocumentsTab({ taskId }: TaskDocumentsTabProps) {
     try {
       const docs = await getTaskDocuments(taskId);
       setDocuments(docs);
+      onCountChange?.(docs.length);
     } catch (error) {
       console.error('Ошибка загрузки документов:', error);
     } finally {

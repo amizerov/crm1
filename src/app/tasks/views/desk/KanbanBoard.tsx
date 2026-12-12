@@ -86,7 +86,6 @@ export default function KanbanBoard({
   // Refs для автоскролла
   const boardRef = useRef<HTMLDivElement | null>(null);
   const columnRefs = useRef<Map<number, HTMLDivElement>>(new Map());
-  const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   
   // Состояние для pan-скролла (drag-to-scroll)
   const [isPanning, setIsPanning] = useState(false);
@@ -189,7 +188,7 @@ export default function KanbanBoard({
     }
   };
 
-  // Функция автоматической прокрутки к столбцу при ховере на столбце
+  // Прокрутка к выбранной задаче при открытии панели деталей
   const scrollToColumn = (statusId: number, force: boolean = false) => {
     const columnElement = columnRefs.current.get(statusId);
     const boardElement = boardRef.current;
@@ -275,29 +274,6 @@ export default function KanbanBoard({
     if (boardRef.current) {
       boardRef.current.style.cursor = 'grabbing';
       boardRef.current.style.userSelect = 'none';
-    }
-  };
-
-  // Обработчик ховера на столбце с задержкой
-  const handleColumnHover = (statusId: number) => {
-    if (isDragging || isPanning) return; // Не скроллим во время драга или pan
-    
-    // Очищаем предыдущий таймер
-    if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current);
-    }
-    
-    // Устанавливаем задержку 300ms перед прокруткой
-    hoverTimeoutRef.current = setTimeout(() => {
-      scrollToColumn(statusId);
-    }, 500);
-  };
-  
-  // Обработчик выхода мыши из столбца - отменяем отложенную прокрутку
-  const handleColumnLeave = () => {
-    if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
     }
   };
 
@@ -665,8 +641,6 @@ export default function KanbanBoard({
                 columnRefs.current.delete(status.id);
               }
             }}
-            onColumnHover={handleColumnHover}
-            onColumnLeave={handleColumnLeave}
             onMouseDown={handleMouseDown}
             onTaskClick={onTaskClick}
             onSetAddingToStatus={setAddingToStatus}

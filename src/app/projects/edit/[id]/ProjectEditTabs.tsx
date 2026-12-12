@@ -3,17 +3,20 @@
 import { useState } from 'react';
 import type { Project } from '../../actions/actions';
 import type { StatusTask } from '../../actions/statusActions';
+import type { TaskType } from '../../actions/taskTypeActions';
 import type { ProjectAccessEmployee } from './actions';
 import ProjectForm from './ProjectForm';
 import ProjectStatusEditor from './ProjectStatusEditor';
 import ProjectAccessEditor from './ProjectAccessEditor';
+import ProjectTaskTypeEditor from './TaskTypeEditor';
 
-type ProjectEditTab = 'main' | 'statuses' | 'access';
+type ProjectEditTab = 'main' | 'statuses' | 'taskTypes' | 'access';
 
 interface ProjectEditTabsProps {
   project: Project;
   companies: { id: number; companyName: string }[];
   statuses: StatusTask[];
+  taskTypes: TaskType[];
   templates: { id: number; templName: string }[];
   accessEmployees: ProjectAccessEmployee[];
 }
@@ -21,6 +24,7 @@ interface ProjectEditTabsProps {
 const tabs: { id: ProjectEditTab; label: string }[] = [
   { id: 'main', label: 'Основное' },
   { id: 'statuses', label: 'Статусы' },
+  { id: 'taskTypes', label: 'Типы задач' },
   { id: 'access', label: 'Доступы' },
 ];
 
@@ -28,6 +32,7 @@ export default function ProjectEditTabs({
   project,
   companies,
   statuses,
+  taskTypes,
   templates,
   accessEmployees,
 }: ProjectEditTabsProps) {
@@ -35,7 +40,7 @@ export default function ProjectEditTabs({
 
   return (
     <div className="space-y-6">
-      <div className="flex bg-gray-200 dark:bg-gray-700 rounded-lg p-1 w-fit">
+      <div className="flex flex-wrap bg-gray-200 dark:bg-gray-700 rounded-lg p-1 w-fit">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -61,6 +66,13 @@ export default function ProjectEditTabs({
           projectId={project.id}
           initialStatuses={statuses}
           templates={templates}
+        />
+      )}
+
+      {activeTab === 'taskTypes' && (
+        <ProjectTaskTypeEditor
+          projectId={project.id}
+          initialTaskTypes={taskTypes}
         />
       )}
 

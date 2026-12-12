@@ -50,8 +50,6 @@ interface StatusColumnProps {
   isSubmitting: boolean;
   companyId?: number;
   columnRef: (el: HTMLDivElement | null) => void;
-  onColumnHover: (statusId: number) => void;
-  onColumnLeave: () => void;
   onMouseDown: (e: MouseEvent, task: Task) => void;
   onTaskClick: (task: Task) => void;
   onSetAddingToStatus: (statusId: number | null) => void;
@@ -75,8 +73,6 @@ export default function StatusColumn({
   isSubmitting,
   companyId,
   columnRef,
-  onColumnHover,
-  onColumnLeave,
   onMouseDown,
   onTaskClick,
   onSetAddingToStatus,
@@ -162,8 +158,6 @@ export default function StatusColumn({
     <div 
       ref={columnRef}
       data-status-id={status.id}
-      onMouseEnter={() => onColumnHover(status.id)}
-      onMouseLeave={onColumnLeave}
       className={`group flex flex-col rounded-lg transition-colors min-w-[240px] overflow-hidden ${
         dragOverStatus === status.id
           ? 'bg-blue-100 dark:bg-blue-900/30 ring-2 ring-blue-500'

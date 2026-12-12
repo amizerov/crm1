@@ -2,6 +2,7 @@ import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { redirect } from 'next/navigation';
 import { getProjectById, getCompanies } from '../../actions/actions';
 import { getProjectStatuses } from '../../actions/statusActions';
+import { getProjectTaskTypes } from '../../actions/taskTypeActions';
 import { getTemplates } from '@/app/templates/actions/getTemplates';
 import ButtonBack from '@/components/ButtonBack';
 import ProjectEditTabs from './ProjectEditTabs';
@@ -24,12 +25,13 @@ export default async function EditProjectPage({ params }: EditProjectPageProps) 
     redirect('/projects');
   }
 
-  const [project, companies, statuses, templates, accessEmployees] = await Promise.all([
+  const [project, companies, statuses, templates, accessEmployees, taskTypes] = await Promise.all([
     getProjectById(projectId),
     getCompanies(),
     getProjectStatuses(projectId),
     getTemplates(),
-    getProjectAccessEmployees(projectId)
+    getProjectAccessEmployees(projectId),
+    getProjectTaskTypes(projectId)
   ]);
 
   if (!project) {
@@ -54,6 +56,7 @@ export default async function EditProjectPage({ params }: EditProjectPageProps) 
         project={project}
         companies={companies}
         statuses={statuses}
+        taskTypes={taskTypes}
         templates={templates}
         accessEmployees={accessEmployees}
       />

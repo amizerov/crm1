@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { getContrastTextColor } from '@/lib/colorContrast';
 import TaskDescription from './TaskDescription';
 import TiptapEditor from '../project/components/TiptapEditor';
 
@@ -327,8 +328,11 @@ export default function TaskDetailsTab({
               <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Тип задачи:</span>
               {task.typeName ? (
                 <span 
-                  className="inline-block px-2.5 py-0.5 rounded text-xs font-medium text-white"
-                  style={{ backgroundColor: task.typeColor || '#6B7280' }}
+                  className="inline-block px-2.5 py-0.5 rounded text-xs font-medium"
+                  style={{
+                    backgroundColor: task.typeColor || '#6B7280',
+                    color: getContrastTextColor(task.typeColor || '#6B7280'),
+                  }}
                 >
                   {task.typeName}
                 </span>

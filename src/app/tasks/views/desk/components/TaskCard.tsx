@@ -1,6 +1,7 @@
 'use client';
 
 import { MouseEvent } from 'react';
+import { getContrastTextColor } from '@/lib/colorContrast';
 import { getPriorityColor, formatDate } from './taskUtils';
 
 interface Task {
@@ -62,11 +63,10 @@ export default function TaskCard({
 
     // Если есть тип задачи с цветом, используем его как фон
     if (task.typeColor) {
-      const backgroundColor = task.typeColor + '20'; // Добавляем прозрачность
       return {
         ...baseStyle,
-        backgroundColor: backgroundColor,
-        color: 'inherit'
+        backgroundColor: task.typeColor,
+        color: getContrastTextColor(task.typeColor)
       };
     }
 
@@ -104,7 +104,7 @@ export default function TaskCard({
       )}
       
       {/* Название задачи */}
-      <h4 className="font-medium text-gray-900 dark:text-gray-100 mb-2 line-clamp-2 pr-6">
+      <h4 className={`font-medium mb-2 line-clamp-2 pr-6 ${task.typeColor ? '' : 'text-gray-900 dark:text-gray-100'}`}>
         {task.taskName}
       </h4>
 
@@ -118,7 +118,7 @@ export default function TaskCard({
       )}
 
       {/* Дедлайн и исполнитель */}
-      <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-400">
+      <div className={`flex items-center justify-between text-xs ${task.typeColor ? '' : 'text-gray-600 dark:text-gray-400'}`}>
         {task.dedline && (
           <div className="flex items-center gap-1">
             <span>📅</span>
@@ -135,7 +135,7 @@ export default function TaskCard({
 
       {/* Подзадачи */}
       {task.hasChildren && (
-        <div className="mt-2 text-xs text-blue-600 dark:text-blue-400">
+        <div className={`mt-2 text-xs ${task.typeColor ? '' : 'text-blue-600 dark:text-blue-400'}`}>
           📋 Есть подзадачи
         </div>
       )}
