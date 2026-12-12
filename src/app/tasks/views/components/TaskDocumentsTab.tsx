@@ -21,6 +21,7 @@ interface Document {
 
 export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocumentsTabProps) {
   const [documents, setDocuments] = useState<Document[]>([]);
+  const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -36,6 +37,7 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
 
   // Загружаем документы
   useEffect(() => {
+    setSelectedDocumentId(null);
     loadDocuments();
   }, [taskId]);
 
@@ -44,6 +46,7 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
     try {
       const docs = await getTaskDocuments(taskId);
       setDocuments(docs);
+      setSelectedDocumentId(selected => docs.some(doc => doc.id === selected) ? selected : null);
       onCountChange?.(docs.length);
     } catch (error) {
       console.error('Ошибка загрузки документов:', error);
@@ -314,7 +317,8 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
             {documents.map((doc) => (
               <div
                 key={doc.id}
-                className="group flex items-center gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-blue-300 dark:hover:border-blue-600 hover:shadow-sm transition-all"
+                onClick={() => setSelectedDocumentId(doc.id)}
+                className={`group flex items-center gap-3 p-3 rounded-lg border cursor-default transition-all ${selectedDocumentId === doc.id ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 ring-1 ring-blue-500' : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-blue-300 dark:hover:border-blue-600 hover:shadow-sm'}`}
               >
                 {/* Иконка файла */}
                 <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
@@ -323,14 +327,14 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
 
                 {/* Информация о файле */}
                 <div className="flex-1 min-w-0">
-                  <a
-                    href={doc.filePath}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block text-sm font-medium text-gray-900 dark:text-gray-100 hover:text-blue-600 dark:hover:text-blue-400 truncate"
+                  <button
+                    type="button"
+                    aria-pressed={selectedDocumentId === doc.id}
+                    title={doc.originalName}
+                    className="block w-full cursor-default text-left text-sm font-medium text-gray-900 dark:text-gray-100 truncate"
                   >
                     {doc.originalName}
-                  </a>
+                  </button>
                   <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                     <span>{formatFileSize(doc.fileSize)}</span>
                     <span>•</span>
@@ -347,10 +351,40 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
                   </div>
                 </div>
 
+                {/* Просмотр зависит от поддержки формата браузером. */}
+                <a
+                  href={doc.filePath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={event => event.stopPropagation()}
+                  className="flex-shrink-0 p-2 rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 transition-colors cursor-pointer"
+                  title="Попробовать открыть в новой вкладке. Если просмотр недоступен, скачайте файл."
+                  aria-label={`Просмотреть файл ${doc.originalName}`}
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" strokeWidth={2} />
+                  </svg>
+                </a>
+
+                {/* Кнопка скачивания */}
+                <a
+                  href={doc.filePath}
+                  download={doc.originalName}
+                  onClick={event => event.stopPropagation()}
+                  className="flex-shrink-0 p-2 rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 transition-colors cursor-pointer"
+                  title="Скачать файл"
+                  aria-label={`Скачать файл ${doc.originalName}`}
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v12m-4-4 4 4 4-4M5 16v4a1 1 0 001 1h12a1 1 0 001-1v-4" />
+                  </svg>
+                </a>
+
                 {/* Кнопка удаления */}
                 <button
-                  onClick={() => handleDelete(doc.id)}
-                  className="flex-shrink-0 opacity-0 group-hover:opacity-100 p-2 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 hover:text-red-700 dark:hover:text-red-400 transition-all cursor-pointer"
+                  onClick={event => { event.stopPropagation(); handleDelete(doc.id); }}
+                  className="flex-shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 p-2 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 hover:text-red-700 dark:hover:text-red-400 transition-all cursor-pointer"
                   title="Удалить файл"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
