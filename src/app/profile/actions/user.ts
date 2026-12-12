@@ -3,6 +3,7 @@
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { revalidatePath } from 'next/cache';
+import { getSession } from '@/lib/session';
 
 export async function updateUserProfile(formData: FormData) {
   try {
@@ -18,8 +19,6 @@ export async function updateUserProfile(formData: FormData) {
     const fullName = formData.get('fullName') as string;
     const email = formData.get('email') as string;
     const phone = formData.get('phone') as string;
-    const companyIdStr = formData.get('companyId') as string;
-    const companyId = companyIdStr && companyIdStr !== '' ? parseInt(companyIdStr) : null;
 
     // Проверяем, что пользователь редактирует свой профиль
     if (currentUser.id !== userId) {
@@ -41,39 +40,27 @@ export async function updateUserProfile(formData: FormData) {
       return { success: false, error: 'Пользователь с таким никнеймом уже существует' };
     }
 
-    // Если выбрана компания, проверяем доступ к ней
-    if (companyId) {
-      const hasAccess = await query(`
-        SELECT c.id 
-        FROM Company c
-        LEFT JOIN User_Company uc ON c.id = uc.companyId
-        WHERE c.id = @companyId 
-        AND (c.ownerId = @userId OR uc.userId = @userId)
-      `, { companyId, userId });
-
-      if (hasAccess.length === 0) {
-        return { success: false, error: 'Нет доступа к выбранной компании' };
-      }
-    }
-
     // Обновляем профиль
     await query(`
       UPDATE [Users] SET 
         nicName = @nicName,
         fullName = @fullName,
         email = @email,
-        phone = @phone,
-        companyId = @companyId
+        phone = @phone
       WHERE id = @userId
     `, {
       userId,
       nicName: nicName.trim(),
       fullName: fullName.trim() || null,
       email: email.trim() || null,
-      phone: phone.trim() || null,
-      companyId: companyId
+      phone: phone.trim() || null
     });
 
+    const session = await getSession();
+    session.userNicName = nicName.trim();
+    await session.save();
+
+    revalidatePath('/tasks/views');
     // Обновляем кеш для текущей страницы
     revalidatePath('/profile');
     revalidatePath('/dashboard');

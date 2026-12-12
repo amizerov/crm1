@@ -3,14 +3,14 @@
 import { useState, useTransition } from 'react';
 import { updateUserProfile } from './actions/user';
 import { resendVerificationEmail } from './actions/resendVerification';
-import Notification from '@/components/Notification';
+import { notify } from '@/lib/notifications';
 import { useRouter } from 'next/navigation';
 import FormContainer from '@/components/FormContainer';
 import FormFieldStandard from '@/components/FormFieldStandard';
 import ButtonCancel from '@/components/ButtonCancel';
 import ButtonSave from '@/components/ButtonSave';
 import { COMPONENT_STYLES } from '@/styles/constants';
-import Link from 'next/link';
+
 
 type Users = {
   id: number;
@@ -27,28 +27,17 @@ type Users = {
   isVerified?: boolean | number;
 };
 
-type Company = {
-  id: number;
-  companyName: string;
-  ownerId: number;
-  ownerName?: string;
-  isOwner?: boolean;
-};
-
 type ProfileFormProps = {
   user: Users;
-  companies: Company[];
+
+  onCancel?: () => void;
+  embedded?: boolean;
+  onSaved?: () => void | Promise<void>;
 };
 
-export default function ProfileForm({ user, companies }: ProfileFormProps) {
+export default function ProfileForm({ user, onCancel, embedded = false, onSaved }: ProfileFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string; isVisible: boolean }>({
-    type: 'success',
-    message: '',
-    isVisible: false
-  });
   const [showEmailTooltip, setShowEmailTooltip] = useState(false);
-  const [emailSentMessage, setEmailSentMessage] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const router = useRouter();
@@ -60,75 +49,52 @@ export default function ProfileForm({ user, companies }: ProfileFormProps) {
       const result = await resendVerificationEmail(user.id, user.email!);
       
       if (result.success) {
-        setEmailSentMessage(true);
-        setTimeout(() => setEmailSentMessage(false), 5000); // Скрыть через 5 секунд
+        notify('Письмо подтверждения отправлено', 'success');
       } else {
-        setNotification({
-          type: 'error',
-          message: result.error || 'Не удалось отправить письмо',
-          isVisible: true
-        });
+        notify(result.error || 'Не удалось отправить письмо', 'error');
       }
     });
   };
 
   const handleSubmit = async (formData: FormData) => {
     setIsSubmitting(true);
-    setNotification({ type: 'success', message: '', isVisible: false });
+    
 
     try {
       const result = await updateUserProfile(formData);
       
       if (result.success) {
+        await onSaved?.();
         router.refresh();
-        setNotification({
-          type: 'success',
-          message: 'Профиль успешно обновлен!',
-          isVisible: true
-        });
+        notify('Профиль успешно обновлен!', 'success');
       } else {
-        setNotification({
-          type: 'error',
-          message: result.error || 'Произошла ошибка',
-          isVisible: true
-        });
+        notify(result.error || 'Произошла ошибка', 'error');
       }
     } catch (error) {
       console.error('Ошибка при обновлении профиля:', error);
-      setNotification({
-        type: 'error',
-        message: 'Произошла ошибка при обновлении профиля',
-        isVisible: true
-      });
+      notify('Произошла ошибка при обновлении профиля', 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const closeNotification = () => {
-    setNotification(prev => ({ ...prev, isVisible: false }));
-  };
 
   return (
     <>
-      <Notification
-        message={notification.message}
-        type={notification.type}
-        isVisible={notification.isVisible}
-        onClose={closeNotification}
-      />
       
       <FormContainer
+        className={embedded ? '!p-4 !gap-3 !shadow-none [&>div]:!mb-0 [&>div:last-child]:!mt-1 [&_input]:!min-w-0 [&_input]:!py-1.5 [&_input]:!text-sm [&_input]:!bg-white [&_input]:!text-gray-900 dark:[&_input]:!bg-gray-900 dark:[&_input]:!text-gray-100 [&_select]:!min-w-0 [&_select]:!w-0 [&_select]:!py-1.5 [&_select]:!text-sm [&_select]:!bg-white [&_select]:!text-gray-900 dark:[&_select]:!bg-gray-900 dark:[&_select]:!text-gray-100' : ''}
         action={handleSubmit}
         useGrid={true}
         buttons={
           <>
-            <ButtonCancel />
+            {onCancel ? <button type="button" onClick={onCancel} className="cursor-pointer rounded-md bg-gray-200 px-4 py-2 text-sm text-gray-800 dark:bg-gray-700 dark:text-gray-100">Закрыть</button> : <ButtonCancel />}
             <button
               type="submit"
               disabled={isSubmitting}
               style={{
-                padding: '12px 24px',
+                padding: embedded ? '8px 16px' : '12px 24px',
+                fontSize: embedded ? '14px' : undefined,
                 backgroundColor: isSubmitting ? '#6c757d' : '#007bff',
                 color: 'white',
                 border: 'none',
@@ -169,61 +135,6 @@ export default function ProfileForm({ user, companies }: ProfileFormProps) {
             )}
           </div>
         )}
-
-        {/* Активная компания с кнопкой */}
-        <FormFieldStandard label="Активная компания" className="col-span-full">
-          <div className="flex gap-2.5 items-center">
-            <select
-              key={`company-${user.companyId ?? 'none'}`}
-              id="companyId"
-              name="companyId"
-              defaultValue={user.companyId ? user.companyId.toString() : ''}
-              style={{ ...COMPONENT_STYLES.input, flex: 1 }}
-            >
-              <option value="">Не выбрана</option>
-              {companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.companyName}
-                  {company.isOwner ? ' (владелец)' : ' (сотрудник)'}
-                </option>
-              ))}
-            </select>
-            <Link
-              href="/companies"
-              aria-label="Перейти к списку компаний"
-              title="Перейти к списку компаний"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '40px',
-                height: '40px',
-                border: '1px solid #ced4da',
-                borderRadius: '6px',
-                backgroundColor: 'transparent',
-                color: '#6c757d',
-                textDecoration: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-              </svg>
-            </Link>
-          </div>
-        </FormFieldStandard>
 
         {/* Логин (disabled) */}
         <FormFieldStandard label="Логин (нельзя изменить)">
@@ -355,36 +266,7 @@ export default function ProfileForm({ user, companies }: ProfileFormProps) {
               </div>
             )}
             
-            {/* Облачко с сообщением об отправке */}
-            {emailSentMessage && (
-              <div className="
-                absolute left-0 top-full mt-2 z-10
-                w-full min-w-[300px]
-                p-3
-                bg-green-50 dark:bg-green-900/30
-                border border-green-300 dark:border-green-700
-                rounded-lg shadow-lg
-                text-sm text-green-800 dark:text-green-200
-              ">
-                <div className="flex items-start gap-2">
-                  <span className="text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5">✓</span>
-                  <div>
-                    <p className="font-semibold mb-1">Письмо отправлено!</p>
-                    <p className="text-xs opacity-90">
-                      Проверьте почту и перейдите по ссылке для подтверждения
-                    </p>
-                  </div>
-                </div>
-                {/* Треугольник */}
-                <div className="
-                  absolute -top-2 left-4
-                  w-4 h-4
-                  bg-green-50 dark:bg-green-900/30
-                  border-t border-l border-green-300 dark:border-green-700
-                  transform rotate-45
-                "></div>
-              </div>
-            )}
+
           </div>
         </FormFieldStandard>
 

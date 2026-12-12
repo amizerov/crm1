@@ -99,7 +99,6 @@ export default function TaskViewLayout({
       // Восстанавливаем UI состояние
       const savedView = localStorage.getItem('taskView') as ViewMode;
       const savedLeftPanelVisible = localStorage.getItem('leftPanelVisible');
-      const savedFullscreen = localStorage.getItem('taskFullscreen');
       setOnlyMyTasks(localStorage.getItem(`onlyMyTasks:${currentUserId}`) === 'true');
       
       if (savedView && ['list', 'desk', 'gantt', 'inbox', 'project'].includes(savedView)) {
@@ -107,9 +106,6 @@ export default function TaskViewLayout({
       }
       if (savedLeftPanelVisible !== null) {
         setIsLeftPanelVisible(savedLeftPanelVisible === 'true');
-      }
-      if (savedFullscreen !== null) {
-        setIsFullscreen(savedFullscreen === 'true');
       }
 
       // Восстанавливаем фильтры или используем первую компанию
@@ -269,7 +265,6 @@ export default function TaskViewLayout({
   const toggleFullscreen = () => {
     const newFullscreen = !isFullscreen;
     setIsFullscreen(newFullscreen);
-    localStorage.setItem('taskFullscreen', newFullscreen.toString());
   };
 
   const handleTaskClick = (task: Task) => {

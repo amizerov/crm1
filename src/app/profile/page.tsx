@@ -1,8 +1,9 @@
 import { getCurrentUser } from '@/app/(auth)/actions/login';
-import { getUserCompanies } from '@/db/getUsers';
 import ProfileForm from './ProfileForm';
 import FormPageLayout from '@/components/FormPageLayout';
 import ButtonBack from '@/components/ButtonBack';
+import ProfileAccountSettings from './ProfileAccountSettings';
+import { redirect } from 'next/navigation';
 
 export default async function ProfilePage() {
 
@@ -10,11 +11,8 @@ export default async function ProfilePage() {
   const currentUser = await getCurrentUser();
   // Если пользователь не авторизован - возвращаем ошибку
   if (!currentUser) {
-    return { success: false, error: 'Требуется авторизация' };
+    redirect('/login');
   }
-
-  // Загружаем компании пользователя
-  const companies = await getUserCompanies(currentUser.id);
 
   return (
     <FormPageLayout 
@@ -22,7 +20,9 @@ export default async function ProfilePage() {
       subtitle="Обновите информацию о вашем профиле"
       actionButton={<ButtonBack />}
     >
-      <ProfileForm user={currentUser} companies={companies} />
+      <ProfileAccountSettings>
+        <ProfileForm user={currentUser} />
+      </ProfileAccountSettings>
     </FormPageLayout>
   );
 }
