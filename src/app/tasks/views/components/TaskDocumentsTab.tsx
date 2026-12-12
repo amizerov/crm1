@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { uploadTaskDocument, deleteTaskDocument, getTaskDocuments } from '../../actions/taskDocuments';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 interface TaskDocumentsTabProps {
   taskId: number;
@@ -22,6 +23,8 @@ interface Document {
 export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocumentsTabProps) {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null);
+  const [documentToDelete, setDocumentToDelete] = useState<Document | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -38,6 +41,7 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
   // Загружаем документы
   useEffect(() => {
     setSelectedDocumentId(null);
+    setDocumentToDelete(null);
     loadDocuments();
   }, [taskId]);
 
@@ -200,11 +204,12 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
   };
 
   const handleDelete = async (documentId: number) => {
-    if (!confirm('Удалить документ?')) return;
-    
+    if (isDeleting) return;
+    setIsDeleting(true);
     try {
       const result = await deleteTaskDocument(documentId, taskId);
       if (result.success) {
+        setDocumentToDelete(null);
         await loadDocuments(); // Перезагружаем список
       } else {
         alert(result.message);
@@ -212,6 +217,8 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
     } catch (error) {
       console.error('Ошибка удаления:', error);
       alert('Ошибка удаления документа');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -225,6 +232,15 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
+      {documentToDelete && (
+        <ConfirmDialog
+          title="Удалить файл?"
+          message={`Вы действительно хотите удалить файл «${documentToDelete.originalName}»? Это действие нельзя отменить.`}
+          pending={isDeleting}
+          onCancel={() => setDocumentToDelete(null)}
+          onConfirm={() => handleDelete(documentToDelete.id)}
+        />
+      )}
       {/* Область загрузки в стиле Asana */}
       <div
         className={`
@@ -383,7 +399,7 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
 
                 {/* Кнопка удаления */}
                 <button
-                  onClick={event => { event.stopPropagation(); handleDelete(doc.id); }}
+                  onClick={event => { event.stopPropagation(); setDocumentToDelete(doc); }}
                   className="flex-shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 p-2 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 hover:text-red-700 dark:hover:text-red-400 transition-all cursor-pointer"
                   title="Удалить файл"
                 >
