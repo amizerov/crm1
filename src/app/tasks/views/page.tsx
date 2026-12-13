@@ -7,6 +7,8 @@ import { getTasksHistory, getUnreadHistoryCount, getTasksStatsMap } from './inbo
 import { query } from '@/db/connect';
 import TaskViewLayout from './TaskViewLayout';
 import Link from 'next/link';
+import { readFile } from 'fs/promises';
+import path from 'path';
 
 export const metadata = {
   title: 'Задачи - TMS, RCC',
@@ -124,9 +126,11 @@ export default async function TasksPage() {
   // Получаем уникальные taskId из истории и загружаем статистику
   const uniqueTaskIds = Array.from(new Set(tasksHistory.map(item => item.taskId)));
   const tasksStatsMap = await getTasksStatsMap(uniqueTaskIds);
+  const helpContent = await readFile(path.join(process.cwd(), 'doc', 'TASKS_USER_GUIDE.md'), 'utf8');
 
   return (
     <TaskViewLayout
+      helpContent={helpContent}
       initialTasks={initialTasks}
       userCompanies={userCompanies}
       statuses={statuses}

@@ -48,6 +48,7 @@ interface UserCompany {
 }
 
 interface TaskViewLayoutProps {
+  helpContent: string;
   currentUserName: string;
   currentEmployeeIds: number[];
   initialTasks: Task[];
@@ -60,6 +61,7 @@ interface TaskViewLayoutProps {
 }
 
 export default function TaskViewLayout({ 
+  helpContent,
   currentUserName,
   currentEmployeeIds,
   initialTasks, 
@@ -368,6 +370,7 @@ export default function TaskViewLayout({
     >
       {/* Header - НЕ перерисовывается при смене вида */}
       <Header 
+        helpContent={helpContent}
         isLeftPanelVisible={isLeftPanelVisible}
         onToggleLeftPanel={toggleLeftPanel}
         isFullscreen={isFullscreen}
