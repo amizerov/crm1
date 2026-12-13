@@ -4,15 +4,17 @@ import { Task } from '@/app/tasks/types';
 import { TaskHistoryItem, markHistoryAsViewed, markAllHistoryAsViewed } from './actions/getTasksHistory';
 import { useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { notify } from '@/lib/notifications';
 
 interface InboxViewProps {
   tasks: Task[];
   currentUserId: number;
   tasksHistory: TaskHistoryItem[];
   tasksStatsMap: Map<number, { daysFromCreation: number; currentStatus: string }>;
+  onOpenTask: (taskId: number) => Promise<void>;
 }
 
-export default function InboxView({ currentUserId, tasksHistory }: InboxViewProps) {
+export default function InboxView({ currentUserId, tasksHistory, onOpenTask }: InboxViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   
@@ -101,6 +103,7 @@ export default function InboxView({ currentUserId, tasksHistory }: InboxViewProp
                 key={item.id} 
                 item={item} 
                 currentUserId={currentUserId}
+                onOpenTask={onOpenTask}
               />
             ))}
           </div>
@@ -113,11 +116,14 @@ export default function InboxView({ currentUserId, tasksHistory }: InboxViewProp
 function HistoryCard({ 
   item, 
   currentUserId,
+  onOpenTask,
 }: { 
   item: TaskHistoryItem; 
   currentUserId: number;
+  onOpenTask: (taskId: number) => Promise<void>;
 }) {
   const router = useRouter();
+  const [isOpening, startOpening] = useTransition();
   
   // Определяем, является ли это назначением текущему пользователю
   const isAssignedToMe = 
@@ -130,15 +136,17 @@ function HistoryCard({
     /^(done|completed|выполнено|завершено)$/i.test(item.newValue || '');
 
   // Обработчик клика на карточку
-  const handleClick = async (e: React.MouseEvent) => {
+  const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
-    
-    // Отмечаем как прочитанное
-    await markHistoryAsViewed(item.id);
-    
-    // Переходим к задаче
-    router.push(`/tasks/edit/${item.taskId}`);
-    router.refresh();
+    startOpening(async () => {
+      try {
+        await onOpenTask(item.taskId);
+        await markHistoryAsViewed(item.id);
+        router.refresh();
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Не удалось открыть задачу', 'error');
+      }
+    });
   };
 
   // Иконка для типа действия
@@ -194,6 +202,7 @@ function HistoryCard({
     <button
       type="button"
       onClick={handleClick}
+      disabled={isOpening}
       className="w-full flex items-start gap-3 px-4 py-3 text-left border-b border-gray-200 dark:border-gray-700 hover:bg-blue-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
     >
       <span className="shrink-0 text-lg" aria-hidden="true">{getActionIcon()}</span>

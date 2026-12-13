@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { getTasks } from '../actions/getTasks';
+import { getTasks, getAllTasks } from '../actions/getTasks';
 import { getProjectsByCompanyForFilter } from '../actions/getProjects';
 import { getTaskStatuses } from '../actions/getTaskStatuses';
 import LeftPanel from './components/LeftPanel';
@@ -271,6 +271,32 @@ export default function TaskViewLayout({
     setSelectedTask(task);
   };
 
+  const handleOpenInboxTask = async (taskId: number) => {
+    // Load accessible tasks independently of the current company/project filters.
+    const availableTasks = Array.from(new Map((await getAllTasks()).map(item => [item.id, item])).values());
+    const task = availableTasks.find(item => item.id === taskId);
+    if (!task) throw new Error('Задача не найдена или больше недоступна');
+    const companyId = task.companyId || 0;
+    const projectId = task.projectId || 0;
+    const [companyProjects, projectStatuses] = await Promise.all([
+      companyId ? getProjectsByCompanyForFilter(companyId) : Promise.resolve([]),
+      getTaskStatuses(projectId || undefined),
+    ]);
+    const companyTasks = companyId ? availableTasks.filter(item => item.companyId === companyId) : availableTasks;
+    setAllTasks(companyTasks);
+    setTasks(projectId ? companyTasks.filter(item => item.projectId === projectId) : companyTasks);
+    setProjects(companyProjects);
+    setCurrentStatuses(projectStatuses);
+    setSelectedCompanyId(companyId);
+    setSelectedProjectId(projectId);
+    setOnlyMyTasks(false);
+    localStorage.setItem('selectedCompanyId', String(companyId));
+    localStorage.setItem('selectedProjectId', String(projectId));
+    localStorage.setItem(`onlyMyTasks:${currentUserId}`, 'false');
+    handleViewChange('desk');
+    setSelectedTask(task);
+  };
+
   const handleClosePanel = () => {
     setSelectedTask(null);
   };
@@ -317,7 +343,7 @@ export default function TaskViewLayout({
       case 'gantt':
         return <TaskGanttDiagram {...commonProps} />;
       case 'inbox':
-        return <InboxView tasks={tasks} currentUserId={currentUserId} tasksHistory={tasksHistory} tasksStatsMap={tasksStatsMap} />;
+        return <InboxView tasks={tasks} currentUserId={currentUserId} tasksHistory={tasksHistory} tasksStatsMap={tasksStatsMap} onOpenTask={handleOpenInboxTask} />;
       case 'project':
         return <ProjectView projectId={selectedProjectId} currentUserId={currentUserId} />;
       default:
