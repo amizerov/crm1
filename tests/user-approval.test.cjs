@@ -8,7 +8,8 @@ function load(file, dependencies) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true },
   }).outputText;
   const mod = { exports: {} };
-  new Function('require', 'exports', compiled)(name => dependencies[name] || require(name), mod.exports);
+  const defaults = { '@/lib/profileAvatar': { avatarPath: userId => `avatars/user-${userId}.webp` } };
+  new Function('require', 'exports', compiled)(name => dependencies[name] || defaults[name] || require(name), mod.exports);
   return mod.exports;
 }
 
@@ -31,31 +32,122 @@ test('approval is explicit; email confirmation alone and NULL cannot grant acces
 test('approval mutation checks administrator identity before touching the database', async () => {
   for (const admin of [null, { id: 2 }]) {
     let queries = 0;
-    const { approveUser } = load('src/app/admin/approvals/actions.ts', {
+    const { setUserAccess } = load('src/app/admin/users/actions.ts', {
       '@/app/(auth)/actions/login': { getCurrentUser: async () => admin },
       '@/db/connect': { query: async () => { queries++; return []; } },
       'next/cache': { revalidatePath: () => {} },
     });
-    assert.ok((await approveUser(3)).error);
+    for (const active of [true, false]) assert.ok((await setUserAccess(3, active)).error);
     assert.equal(queries, 0);
   }
 });
 
-test('administrator can approve only an existing verified pending account', async () => {
+test('administrator profile editor validates permissions and updates only the selected account fields', async () => {
+  let admin = { id: 2 };
   const calls = [];
-  let rows = [{ id: 3 }];
-  const { approveUser } = load('src/app/admin/approvals/actions.ts', {
-    '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: 1 }) },
-    '@/db/connect': { query: async (sql, params) => { calls.push({ sql, params }); return rows; } },
+  const { updateAdminUserProfile } = load('src/app/admin/users/actions.ts', {
+    '@/app/(auth)/actions/login': { getCurrentUser: async () => admin },
+    '@/db/connect': { query: async (sql, params) => { calls.push({ sql, params }); return [{ id: 7 }]; } },
     'next/cache': { revalidatePath: () => {} },
   });
-  for (const id of [1, -1, 1.5, '3', NaN]) assert.ok((await approveUser(id)).error);
+  const form = new FormData();
+  form.set('nicName', ' Nick ');
+  form.set('fullName', ' Name ');
+  form.set('phone', ' ');
+  form.set('userId', '999');
+  form.set('email', ' contact@example.com ');
+  form.set('login', 'ignored-login');
+
+  assert.equal((await updateAdminUserProfile(7, form)).success, false);
+  admin = { id: 1 };
+  assert.equal((await updateAdminUserProfile(0, form)).success, false);
+  assert.equal((await updateAdminUserProfile(7, new FormData())).success, false);
+  assert.deepEqual(calls, []);
+  assert.equal((await updateAdminUserProfile(7, form)).success, true);
+  assert.deepEqual(calls[0].params, { userId: 7, nicName: 'Nick', fullName: 'Name', phone: null, email: 'contact@example.com' });
+  assert.match(calls[0].sql, /isVerified = CASE[\s\S]*THEN 0 ELSE u\.isVerified END/);
+  assert.match(calls[0].sql, /WHERE emailChanged = 1[\s\S]*DELETE FROM dbo\.VerificationToken/);
+  assert.doesNotMatch(calls[0].sql, /\blogin\b|password|isAprooved/);
+  form.set('email', 'invalid');
+  assert.equal((await updateAdminUserProfile(7, form)).success, false);
+  assert.equal(calls.length, 1);
+});
+
+test('only the administrator or account owner sends verification to the stored email', async () => {
+  let actorId = 4;
+  const issued = [];
+  const sent = [];
+  const { resendVerificationEmail } = load('src/app/profile/actions/resendVerification.ts', {
+    '@/lib/requireApprovedUser': { requireApprovedUser: async () => actorId },
+    '@/db/connect': { query: async (sql, params) => {
+      issued.push(params);
+      assert.match(sql, /WITH \(UPDLOCK, HOLDLOCK\)/);
+      return [{ email: 'stored@example.com', isVerified: false }];
+    } },
+    '@/lib/email': { sendVerificationEmail: async (email, token) => { sent.push({ email, token }); return { success: true }; } },
+  });
+  assert.ok((await resendVerificationEmail(7)).error);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(issued, []);
+  actorId = 1;
+  assert.equal((await resendVerificationEmail(7, 'different@example.com')).success, true);
+  assert.equal(issued[0].userId, 7);
+  assert.deepEqual(sent, [{ email: 'stored@example.com', token: issued[0].token }]);
+});
+
+test('only an administrator can delete an unlinked account and remove its avatar after commit', async () => {
+  let admin = { id: 2 };
+  let status = 'linked';
+  const calls = [];
+  const { deleteAdminUser } = load('src/app/admin/users/actions.ts', {
+    '@/app/(auth)/actions/login': { getCurrentUser: async () => admin },
+    '@/db/connect': { query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (status === 'foreign-key') throw Object.assign(new Error('FK conflict'), { number: 547 });
+      return [{ status }];
+    } },
+    'node:fs/promises': { unlink: async path => { calls.push(path); } },
+    'next/cache': { revalidatePath: path => { calls.push(path); } },
+  });
+  assert.ok((await deleteAdminUser(7)).error);
+  admin = { id: 1 };
+  assert.ok((await deleteAdminUser(1)).error);
+  assert.ok((await deleteAdminUser('7')).error);
+  assert.deepEqual(calls, []);
+  assert.match((await deleteAdminUser(7)).error, /связанные записи/);
+  assert.deepEqual(calls[0].params, { userId: 7 });
+  assert.match(calls[0].sql, /BEGIN TRANSACTION[\s\S]*DELETE FROM dbo\.\[Users\][\s\S]*COMMIT TRANSACTION/);
+  assert.equal(calls.length, 1);
+  status = 'foreign-key';
+  assert.match((await deleteAdminUser(7)).error, /связанные записи/);
+  assert.equal(calls.length, 2);
+  status = 'deleted';
+  assert.equal((await deleteAdminUser(7)).success, true);
+  assert.deepEqual(calls.slice(3), ['avatars/user-7.webp', '/admin/users']);
+});
+
+test('administrator can change access with guarded activation and revocation', async () => {
+  const calls = [];
+  let rows = [{ id: 3 }];
+  const invalidated = [];
+  const { setUserAccess } = load('src/app/admin/users/actions.ts', {
+    '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: 1 }) },
+    '@/db/connect': { query: async (sql, params) => { calls.push({ sql, params }); return rows; } },
+    'next/cache': { revalidatePath: path => invalidated.push(path) },
+  });
+  for (const id of [1, -1, 1.5, '3', NaN, 2147483648]) {
+    for (const active of [true, false]) assert.ok((await setUserAccess(id, active)).error);
+  }
+  assert.ok((await setUserAccess(3, 'false')).error);
   assert.equal(calls.length, 0);
-  assert.equal((await approveUser(3)).success, true);
-  assert.deepEqual(calls[0].params, { userId: 3 });
-  assert.match(calls[0].sql, /isVerified = 1 AND ISNULL\(isAprooved, 0\) = 0/);
+  assert.equal((await setUserAccess(3, true)).success, true);
+  assert.equal((await setUserAccess(3, false)).success, true);
+  assert.deepEqual(calls.map(call => call.params), [{ userId: 3, active: true }, { userId: 3, active: false }]);
+  assert.match(calls[0].sql, /ISNULL\(isAprooved, 0\) <> @active/);
+  assert.match(calls[0].sql, /@active = 0 OR isVerified = 1 OR isVerified IS NULL/);
+  assert.deepEqual(invalidated, ['/admin/users', '/admin/users']);
   rows = [];
-  assert.ok((await approveUser(3)).error);
+  assert.ok((await setUserAccess(3, true)).error);
 });
 
 test('existing identity cookie does not grant a CRM session until approved; revocation takes effect', async () => {

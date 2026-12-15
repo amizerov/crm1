@@ -1,9 +1,19 @@
 ﻿'use client';
 
-import { useEffect, useRef, useId, type ReactNode } from 'react';
+import { useEffect, useRef, useId, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function ProfileWindow({ title, width = 560, height = 560, onClose, children }: { title: string; width?: number; height?: number; onClose: () => void; children: ReactNode }) {
+type WindowProps = { title: string; width?: number; height?: number; onClose: () => void; children: ReactNode };
+const subscribe = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
+export default function ProfileWindow(props: WindowProps) {
+  const clientReady = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
+  return clientReady ? <WindowFrame {...props} /> : null;
+}
+
+function WindowFrame({ title, width = 560, height = 560, onClose, children }: WindowProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
@@ -67,7 +77,7 @@ export default function ProfileWindow({ title, width = 560, height = 560, onClos
     >
       <div ref={frameRef} className="flex min-h-0 flex-col" style={{ maxHeight: `min(${height - 2}px, calc(100dvh - 18px))` }}>
         <header
-          className="flex shrink-0 touch-none select-none items-center justify-between border-b border-gray-200 bg-gray-100 pl-4 dark:border-gray-700 dark:bg-gray-900 cursor-default"
+          className="flex shrink-0 cursor-grab touch-none select-none items-center justify-between border-b border-gray-200 bg-gray-100 pl-4 active:cursor-grabbing dark:border-gray-700 dark:bg-gray-900"
           onPointerDown={event => {
             if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return;
             moved.current = true;
@@ -93,8 +103,8 @@ export default function ProfileWindow({ title, width = 560, height = 560, onClos
           onPointerCancel={() => { drag.current = null; }}
           onLostPointerCapture={() => { drag.current = null; }}
         >
-          <h1 id={titleId} className="m-0 text-sm font-semibold">{title}</h1>
-          <button type="button" autoFocus aria-label={`Закрыть: ${title}`} onClick={onClose} style={{ cursor: 'pointer' }} className="h-10 w-12 text-xl hover:bg-red-600 hover:text-white">×</button>
+          <h1 id={titleId} title={title} className="m-0 truncate text-sm font-semibold">{title}</h1>
+          <button type="button" autoFocus aria-label={`Закрыть: ${title}`} onClick={onClose} className="h-10 w-12 shrink-0 cursor-pointer text-xl hover:bg-red-600 hover:text-white">×</button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </div>

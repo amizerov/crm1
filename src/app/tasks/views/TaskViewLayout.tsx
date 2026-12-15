@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useTransition } from 'react';
+import { useState, useEffect, useMemo, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { getTasks, getAllTasks } from '../actions/getTasks';
 import { getProjectsByCompanyForFilter } from '../actions/getProjects';
@@ -15,6 +15,8 @@ import InboxView from './inbox/InboxView';
 import ProjectView from './project/ProjectView';
 import { StatusTask } from '@/app/projects/actions/statusActions';
 import { filterTasksByEmployees } from '@/lib/taskFilters';
+import { notify } from '@/lib/notifications';
+import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
 
 type ViewMode = 'list' | 'desk' | 'gantt' | 'inbox' | 'project';
 
@@ -91,9 +93,50 @@ export default function TaskViewLayout({
   
   // Состояние UI
   const [currentView, setCurrentView] = useState<ViewMode>('desk'); // ✅ Канбан по умолчанию
+  const [showHiddenColumns, setShowHiddenColumns] = useState(false);
+  const [expandedKanban, setExpandedKanban] = useState<{ companyId: number; tasks: Task[] } | null>(null);
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [isLeftPanelVisible, setIsLeftPanelVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(true); // ✅ Полный экран по умолчанию
+
+  const visibleStatuses = useMemo(() => currentStatuses.filter(
+    ({ status }) => !hiddenKanbanStatuses.some(hiddenStatus => hiddenStatus === status)
+  ), [currentStatuses]);
+  const hasHiddenColumns = visibleStatuses.length !== currentStatuses.length;
+  const loadExpandedKanban = currentView === 'desk' && showHiddenColumns && hasHiddenColumns && !isInitialLoading;
+
+  useEffect(() => {
+    if (!loadExpandedKanban) return;
+
+    let cancelled = false;
+    getTasks(undefined, selectedCompanyId || undefined, true)
+      .then(loadedTasks => {
+        if (!cancelled) {
+          setExpandedKanban({ companyId: selectedCompanyId, tasks: loadedTasks });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setShowHiddenColumns(false);
+          setExpandedKanban(null);
+          notify('Не удалось загрузить задачи для скрытых колонок');
+        }
+      });
+
+    return () => { cancelled = true; };
+  }, [loadExpandedKanban, selectedCompanyId, allTasks]);
+
+  const expandedTasks = loadExpandedKanban && expandedKanban?.companyId === selectedCompanyId
+    ? expandedKanban.tasks
+    : undefined;
+  const kanbanTasks = useMemo(() => {
+    const projectTasks = expandedTasks
+      ? expandedTasks.filter(task => !selectedProjectId || task.projectId === selectedProjectId)
+      : tasks;
+    return onlyMyTasks
+      ? filterTasksByEmployees(projectTasks, currentEmployeeIds).map(task => ({ ...task, level: 0 }))
+      : projectTasks;
+  }, [expandedTasks, selectedProjectId, tasks, onlyMyTasks, currentEmployeeIds]);
 
   // Инициализация из localStorage (только один раз)
   useEffect(() => {
@@ -306,6 +349,7 @@ export default function TaskViewLayout({
   const handleTaskDeleted = (taskId: number) => {
     setTasks(prev => prev.filter(task => task.id !== taskId));
     setAllTasks(prev => prev.filter(task => task.id !== taskId));
+    setExpandedKanban(prev => prev && { ...prev, tasks: prev.tasks.filter(task => task.id !== taskId) });
     if (selectedTask?.id === taskId) {
       setSelectedTask(null);
     }
@@ -341,7 +385,7 @@ export default function TaskViewLayout({
       case 'list':
         return <TaskList {...commonProps} />;
       case 'desk':
-        return <KanbanBoard {...commonProps} tasks={onlyMyTasks ? commonProps.tasks.map(task => ({ ...task, level: 0 })) : commonProps.tasks} />;
+        return <KanbanBoard {...commonProps} tasks={kanbanTasks} statuses={expandedTasks ? currentStatuses : visibleStatuses} />;
       case 'gantt':
         return <TaskGanttDiagram {...commonProps} />;
       case 'inbox':
@@ -349,7 +393,7 @@ export default function TaskViewLayout({
       case 'project':
         return <ProjectView projectId={selectedProjectId} currentUserId={currentUserId} />;
       default:
-        return <KanbanBoard {...commonProps} />;
+        return <KanbanBoard {...commonProps} statuses={visibleStatuses} />;
     }
   };
 
@@ -377,6 +421,12 @@ export default function TaskViewLayout({
         onToggleFullscreen={toggleFullscreen}
         currentView={currentView}
         onViewChange={handleViewChange}
+        showHiddenColumns={showHiddenColumns}
+        isLoadingHiddenColumns={loadExpandedKanban && !expandedTasks}
+        onToggleHiddenColumns={hasHiddenColumns && !isInitialLoading ? () => {
+          setShowHiddenColumns(!showHiddenColumns);
+          if (showHiddenColumns) setExpandedKanban(null);
+        } : undefined}
       />
 
       {/* Основной контент */}

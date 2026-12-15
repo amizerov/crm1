@@ -15,11 +15,7 @@ export default async function ProfilePage() {
   }
 
   return (
-    <FormPageLayout 
-      title="Редактирование профиля"
-      subtitle="Обновите информацию о вашем профиле"
-      actionButton={<ButtonBack />}
-    >
+    <FormPageLayout actionButton={<ButtonBack />}>
       <ProfileAccountSettings>
         <ProfileForm user={currentUser} />
       </ProfileAccountSettings>

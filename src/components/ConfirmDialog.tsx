@@ -6,12 +6,13 @@ import { createPortal } from 'react-dom';
 interface ConfirmDialogProps {
   title: string;
   message: string;
+  confirmLabel?: string;
   pending?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export default function ConfirmDialog({ title, message, pending = false, onCancel, onConfirm }: ConfirmDialogProps) {
+export default function ConfirmDialog({ title, message, confirmLabel, pending = false, onCancel, onConfirm }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const messageId = useId();
@@ -36,7 +37,7 @@ export default function ConfirmDialog({ title, message, pending = false, onCance
       <p id={messageId} className="m-0 mb-6 break-words leading-relaxed text-gray-600 dark:text-gray-400">{message}</p>
       <div className="flex justify-end gap-3">
         <button type="button" autoFocus disabled={pending} onClick={onCancel} className="cursor-pointer rounded bg-gray-500 px-4 py-2 text-white transition-colors hover:bg-gray-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-600 dark:hover:bg-gray-500">Отмена</button>
-        <button type="button" disabled={pending} onClick={onConfirm} className="cursor-pointer rounded bg-red-600 px-4 py-2 text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600">{pending ? 'Удаление…' : 'Удалить'}</button>
+        <button type="button" disabled={pending} onClick={onConfirm} className="cursor-pointer rounded bg-red-600 px-4 py-2 text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600">{confirmLabel ?? (pending ? 'Удаление…' : 'Удалить')}</button>
       </div>
     </dialog>,
     document.body,

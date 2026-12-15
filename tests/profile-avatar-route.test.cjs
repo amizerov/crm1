@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 
-function fixture({ signedIn = true, missing = false } = {}) {
+function fixture({ signedIn = true, missing = false, userId = 42 } = {}) {
   const reads = [];
   const dependencies = {
-    '@/lib/session': { getSession: async () => ({ isLoggedIn: signedIn, userId: 42 }) },
+    '@/lib/profileAvatar': { avatarPath: userId => `avatars/user-${userId}.webp` },
+    '@/lib/session': { getSession: async () => ({ isLoggedIn: signedIn, userId }) },
     'fs/promises': { readFile: async path => {
       reads.push(path);
       if (missing) throw Object.assign(new Error('Missing'), { code: 'ENOENT' });
@@ -18,7 +19,10 @@ function fixture({ signedIn = true, missing = false } = {}) {
   }).outputText;
   const mod = { exports: {} };
   new Function('require', 'exports', compiled)(name => dependencies[name] || require(name), mod.exports);
-  return { GET: mod.exports.GET, reads };
+  return {
+    GET: (suffix = '') => mod.exports.GET(new Request('http://localhost/api/profile/avatar' + suffix)),
+    reads,
+  };
 }
 
 test('avatar endpoint serves the current user file at runtime without caching', async () => {
@@ -43,4 +47,16 @@ test('missing avatar returns a non-cacheable 404, allowing a later upload to app
   const response = await GET();
   assert.equal(response.status, 404);
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+});
+
+test('only the administrator can select the avatar of another account', async () => {
+  const user = fixture();
+  assert.equal((await user.GET('?userId=7')).status, 404);
+  assert.deepEqual(user.reads, []);
+
+  const admin = fixture({ userId: 1 });
+  assert.equal((await admin.GET('?userId=../7')).status, 404);
+  assert.equal((await admin.GET('?userId=7')).status, 200);
+  assert.equal(admin.reads.length, 1);
+  assert.match(admin.reads[0], /user-7\.webp$/);
 });

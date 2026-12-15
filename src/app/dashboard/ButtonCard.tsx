@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Tooltip from './Tooltip';
 
@@ -37,10 +38,9 @@ export default function ButtonCard({
   const [tooltipMessage, setTooltipMessage] = useState<string | null>(null);
 
   const handleClick = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    
     // Если есть проверка доступности - выполняем её
     if (checkAvailability) {
+      e.preventDefault();
       const result = await checkAvailability();
       
       if (result.available) {
@@ -58,20 +58,19 @@ export default function ButtonCard({
           onHighlight(null);
         }, 3000);
       }
-    } else {
-      // Если проверки нет - просто переходим
-      router.push(href);
     }
   };
 
   return (
-    <div className="relative">
-      <div 
+    <div className="relative h-full">
+      <Link
+        href={href}
+        prefetch={checkAvailability ? false : undefined}
         onClick={handleClick}
         className={`
-          p-5 rounded-xl text-center cursor-pointer 
+          p-6 rounded-xl text-center cursor-pointer no-underline
           transition-all duration-300 ease-in-out
-          min-h-[160px] flex flex-col justify-center items-center
+          h-full min-h-[216px] w-full flex flex-col justify-center items-center [overflow-wrap:anywhere]
           select-none
           ${isHighlighted 
             ? 'border-3 border-yellow-400 dark:border-yellow-500 bg-yellow-50 dark:bg-yellow-900/30 shadow-[0_0_20px_rgba(255,193,7,0.4)] scale-105' 
@@ -79,7 +78,7 @@ export default function ButtonCard({
           }
         `}
       >
-        <div className="text-4xl mb-3">{icon}</div>
+        <div aria-hidden="true" className="text-4xl mb-3">{icon}</div>
         <h3 
           className="m-0 mb-2 text-lg font-semibold"
           style={{ color }}
@@ -89,7 +88,7 @@ export default function ButtonCard({
         <p className="m-0 text-gray-600 dark:text-gray-400 text-xs leading-relaxed whitespace-pre-line">
           {description}
         </p>
-      </div>
+      </Link>
       
       {/* Тултип */}
       {tooltipMessage && (

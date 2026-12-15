@@ -1,70 +1,47 @@
-'use server';
+﻿'use server';
 
 import { query } from '@/db/connect';
 
 export async function verifyEmail(token: string) {
+  if (typeof token !== 'string' || !token || token.length > 255) {
+    return { error: 'Неверный или устаревший токен' };
+  }
+
   try {
-    console.log('=== ВЕРИФИКАЦИЯ EMAIL НАЧАТА ===');
-    console.log('🔍 Verifying token:', token.substring(0, 10) + '...', 'length:', token.length);
-    console.log('🔍 Full token:', token);
+    const [result] = await query(`SET XACT_ABORT ON;
+      BEGIN TRY
+        BEGIN TRANSACTION;
+        DECLARE @userId INT, @email NVARCHAR(50), @expiresAt DATETIME2;
+        DECLARE @status VARCHAR(12) = 'invalid';
 
-    // Проверим, есть ли вообще токены в базе
-    const allTokens = await query(`SELECT COUNT(*) as count FROM VerificationToken`);
-    console.log('📊 Total tokens in DB:', allTokens[0]?.count);
+        SELECT @userId = userId FROM dbo.VerificationToken WHERE token = @token;
+        SELECT @email = email FROM dbo.[Users] WITH (UPDLOCK, HOLDLOCK) WHERE id = @userId;
+        -- Recheck after locking the account so an email change can invalidate this token.
+        SELECT @expiresAt = expiresAt FROM dbo.VerificationToken WHERE token = @token AND userId = @userId;
 
-    // 1. Находим токен
-    const tokenResult = await query(
-      `SELECT userId, expiresAt FROM VerificationToken WHERE token = @token`,
-      { token }
-    );
+        IF @expiresAt <= SYSUTCDATETIME()
+          SET @status = 'expired';
+        ELSE IF @expiresAt IS NOT NULL AND NULLIF(@email, N'') IS NOT NULL
+        BEGIN
+          UPDATE dbo.[Users] SET isVerified = 1 WHERE id = @userId;
+          DELETE FROM dbo.VerificationToken WHERE token = @token;
+          SET @status = 'verified';
+        END
 
-    console.log('🔍 Token search result:', tokenResult);
+        COMMIT TRANSACTION;
+        SELECT @status AS status;
+      END TRY
+      BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+      END CATCH;`, { token });
 
-    if (!tokenResult || tokenResult.length === 0) {
-      console.log('❌ Token not found in database');
-      return { error: 'Неверный или устаревший токен' };
+    if (result?.status === 'expired') {
+      return { error: 'Срок действия ссылки истёк. Обратитесь к администратору за новой ссылкой.' };
     }
-
-    const { userId, expiresAt } = tokenResult[0];
-
-    // 2. Проверяем срок действия
-    if (new Date(expiresAt) < new Date()) {
-      console.log('⏰ Token expired');
-      return { error: 'Срок действия токена истек. Обратитесь к администратору для повторной отправки.' };
-    }
-
-    // 3. Проверяем, не подтвержден ли уже пользователь
-    const userResult = await query(
-      `SELECT isVerified FROM [Users] WHERE id = @userId`,
-      { userId }
-    );
-
-    if (userResult && userResult.length > 0 && userResult[0].isVerified) {
-      console.log('ℹ️ Users already verified');
-      return { success: true, message: 'Email уже был подтвержден ранее!' };
-    }
-
-    // 4. Активируем пользователя
-    console.log('🔄 Updating user isVerified to 1 for userId:', userId);
-    const updateResult = await query(
-      `UPDATE [Users] SET isVerified = 1 WHERE id = @userId`,
-      { userId }
-    );
-    console.log('✅ Users verified:', userId, 'Update result:', updateResult);
-
-    // 5. Удаляем использованный токен
-    console.log('🗑️ Deleting token...');
-    const deleteResult = await query(
-      `DELETE FROM VerificationToken WHERE token = @token`,
-      { token }
-    );
-    console.log('🗑️ Token deleted, Delete result:', deleteResult);
-
-    console.log('=== ВЕРИФИКАЦИЯ EMAIL ЗАВЕРШЕНА УСПЕШНО ===');
-    return { success: true, message: 'Email успешно подтвержден! Войдите в систему и ожидайте одобрения регистрации администратором.' };
-
-  } catch (error) {
-    console.error('❌ Verification error:', error);
+    if (result?.status !== 'verified') return { error: 'Неверный или устаревший токен' };
+    return { success: true, message: 'Email подтверждён. Теперь можно войти в систему.' };
+  } catch {
     return { error: 'Ошибка при подтверждении email. Попробуйте позже.' };
   }
 }

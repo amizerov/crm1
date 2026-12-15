@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
 
 type Task = {
   id: number;
@@ -35,7 +36,11 @@ type Task = {
   hasChildren?: boolean;
 };
 
-export async function getTasks(executorId?: number, companyId?: number): Promise<Task[]> {
+export async function getTasks(
+  executorId?: number,
+  companyId?: number,
+  includeHiddenStatuses = false
+): Promise<Task[]> {
   await requireApprovedUser();
   try {
     // Получаем текущего пользователя для фильтрации по компании
@@ -45,9 +50,14 @@ export async function getTasks(executorId?: number, companyId?: number): Promise
     }
 
     // Строим WHERE условие для фильтрации
-    // Исключаем только "На паузе" и "Отменено" - для канбан доски нужны все остальные включая "Готово"
-    let whereClause = "WHERE st.status NOT IN ('На паузе', 'Отменено')";
+    let whereClause = 'WHERE st.status IS NOT NULL';
     const params: any = { userId: currentUser.id };
+    if (!includeHiddenStatuses) {
+      whereClause += ' AND st.status NOT IN (@pausedStatus, @cancelledStatus)';
+      const [pausedStatus, cancelledStatus] = hiddenKanbanStatuses;
+      params.pausedStatus = pausedStatus;
+      params.cancelledStatus = cancelledStatus;
+    }
     
     // Получаем все компании пользователя (собственные, где он член, и где он сотрудник)
     const userCompaniesResult = await query(`

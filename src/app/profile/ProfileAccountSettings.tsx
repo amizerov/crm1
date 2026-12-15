@@ -1,22 +1,34 @@
 ﻿'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { getProfileAvatar, uploadProfileAvatar, removeProfileAvatar } from './actions/account';
+import Image from 'next/image';
+import { getProfileAvatar, uploadProfileAvatar, removeProfileAvatar, uploadAdminProfileAvatar, removeAdminProfileAvatar } from './actions/account';
 import PasswordDialog from './PasswordDialog';
 import { notify } from '@/lib/notifications';
 
-export default function ProfileAccountSettings({ initialAvatar, children }: { initialAvatar?: string | null; children?: ReactNode }) {
+export default function ProfileAccountSettings({ initialAvatar, managedUserId, children }: {
+  initialAvatar?: string | null;
+  managedUserId?: number;
+  children?: ReactNode;
+}) {
   const [avatar, setAvatar] = useState(initialAvatar || null);
   const [uploading, setUploading] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (initialAvatar !== undefined) return;
+    if (initialAvatar !== undefined || managedUserId !== undefined) return;
     let active = true;
     getProfileAvatar().then(url => { if (active) setAvatar(url); }).catch(() => {});
     return () => { active = false; };
-  }, [initialAvatar]);
+  }, [initialAvatar, managedUserId]);
+
+  const updateAvatar = (url: string | null) => {
+    setAvatar(url);
+    if (managedUserId === undefined || managedUserId === 1) {
+      window.dispatchEvent(new CustomEvent('profile-avatar-updated', { detail: url }));
+    }
+  };
 
   const upload = async (file: File) => {
     if (file.size > 2 * 1024 * 1024) {
@@ -27,10 +39,11 @@ export default function ProfileAccountSettings({ initialAvatar, children }: { in
     data.set('avatar', file);
     setUploading(true);
     try {
-      const result = await uploadProfileAvatar(data);
-      if (result.success) {
-        setAvatar(result.avatarUrl || null);
-        window.dispatchEvent(new CustomEvent('profile-avatar-updated', { detail: result.avatarUrl }));
+      const result = managedUserId === undefined
+        ? await uploadProfileAvatar(data)
+        : await uploadAdminProfileAvatar(managedUserId, data);
+      if (result.success === true) {
+        updateAvatar(result.avatarUrl || null);
         notify('Аватар обновлён', 'success');
       } else notify(result.error || 'Не удалось сохранить аватар');
     } catch { notify('Не удалось загрузить аватар'); }
@@ -43,15 +56,16 @@ export default function ProfileAccountSettings({ initialAvatar, children }: { in
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative shrink-0">
           <button type="button" disabled={uploading} onClick={() => fileRef.current?.click()} aria-label="Изменить аватар" title="Изменить аватар" className="flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-blue-100 text-2xl text-blue-700 ring-1 ring-gray-200 hover:ring-blue-500 disabled:cursor-wait disabled:opacity-50 dark:bg-gray-700 dark:text-gray-200 dark:ring-gray-600">
-            {avatar ? <img src={avatar} alt="Ваш аватар" className="h-full w-full object-cover" /> : <span aria-hidden="true">👤</span>}
+            {avatar ? <Image src={avatar} alt="Аватар пользователя" width={56} height={56} unoptimized className="h-full w-full object-cover" /> : <span aria-hidden="true">👤</span>}
           </button>
           {avatar && <button type="button" aria-label="Удалить аватар" title="Удалить аватар" disabled={uploading} className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full bg-gray-700 text-[10px] leading-none text-white shadow hover:bg-gray-600 disabled:cursor-wait disabled:opacity-50" onClick={async () => {
             setUploading(true);
             try {
-              const result = await removeProfileAvatar();
+              const result = managedUserId === undefined
+                ? await removeProfileAvatar()
+                : await removeAdminProfileAvatar(managedUserId);
               if (result.success) {
-                setAvatar(null);
-                window.dispatchEvent(new CustomEvent('profile-avatar-updated', { detail: null }));
+                updateAvatar(null);
                 notify('Аватар удалён', 'success');
               } else notify(result.error || 'Не удалось удалить аватар');
             } catch { notify('Не удалось удалить аватар'); }
@@ -71,7 +85,7 @@ export default function ProfileAccountSettings({ initialAvatar, children }: { in
         </div>
       </div>
       {children}
-      {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
+      {passwordOpen && <PasswordDialog managedUserId={managedUserId} onClose={() => setPasswordOpen(false)} />}
     </div>
   );
 }

@@ -6,19 +6,25 @@ const bcrypt = require('bcrypt');
 const sharp = require('sharp');
 
 // Exercise the real actions and image encoder, with isolated storage and session.
-function fixture({ signedIn = true, storedPassword = 'old-password', concurrentChange = false } = {}) {
+function fixture({ signedIn = true, userId = 42, storedPassword = 'old-password', concurrentChange = false } = {}) {
   const updates = [];
   const files = [];
   const removed = [];
+  const lookups = [];
   const dependencies = {
+    '@/lib/profileAvatar': { avatarPath: userId => `avatars/user-${userId}.webp` },
     '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: 42 }) },
     '@/db/getUsers': { getUserCompanies: async () => [] },
     '@/db/connect': { query: async (sql, params) => {
-      if (sql.startsWith('SELECT password')) return [{ password: storedPassword }];
+      if (sql.startsWith('SELECT password')) {
+        lookups.push(params.userId);
+        return [{ password: storedPassword }];
+      }
+      if (sql.startsWith('SELECT id, login')) return [{ id: params.userId }];
       updates.push(params);
       return concurrentChange ? [] : [{ id: 42 }];
     } },
-    '@/lib/session': { getSession: async () => ({ isLoggedIn: signedIn, userId: 42 }) },
+    '@/lib/session': { getSession: async () => ({ isLoggedIn: signedIn, userId }) },
     'fs/promises': {
       mkdir: async () => {},
       stat: async () => ({ mtimeMs: 123 }),
@@ -30,7 +36,7 @@ function fixture({ signedIn = true, storedPassword = 'old-password', concurrentC
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
   const mod = { exports: {} };
   new Function('require', 'exports', compiled)(name => dependencies[name] || require(name), mod.exports);
-  return { actions: mod.exports, updates, files, removed };
+  return { actions: mod.exports, updates, files, removed, lookups };
 }
 
 function passwordForm(current = 'old-password', next = 'new-password', confirmation = next) {
@@ -105,4 +111,24 @@ test('avatar removal is restricted to the signed-in user', async () => {
   const signedIn = fixture();
   assert.equal((await signedIn.actions.removeProfileAvatar()).success, true);
   assert.match(signedIn.removed[0], /user-42\.webp$/);
+});
+
+test('only an administrator can edit another avatar or reset their password', async () => {
+  const user = fixture();
+  assert.equal(await user.actions.getAdminProfileDialogData(7), null);
+  assert.equal((await user.actions.changeAdminProfilePassword(7, passwordForm())).success, false);
+  assert.equal((await user.actions.removeAdminProfileAvatar(7)).success, false);
+  assert.equal((await user.actions.uploadAdminProfileAvatar(7, new FormData())).success, false);
+  assert.equal(user.updates.length + user.files.length + user.removed.length + user.lookups.length, 0);
+
+  const admin = fixture({ userId: 1 });
+  assert.equal((await admin.actions.changeAdminProfilePassword(7, passwordForm('wrong'))).success, false);
+  assert.equal(admin.updates.length, 0);
+  assert.equal((await admin.actions.changeAdminProfilePassword(7, passwordForm())).success, true);
+  assert.deepEqual(admin.lookups, [1, 1]);
+  assert.equal(admin.updates[0].userId, 7);
+  assert.equal(admin.updates[0].actorId, 1);
+  assert.equal(await bcrypt.compare('new-password', admin.updates[0].password), true);
+  assert.equal((await admin.actions.removeAdminProfileAvatar(7)).success, true);
+  assert.match(admin.removed[0], /user-7\.webp$/);
 });

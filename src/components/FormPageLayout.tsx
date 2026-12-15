@@ -3,7 +3,7 @@ import { COMPONENT_STYLES } from '@/styles/constants';
 
 interface FormPageLayoutProps {
   /** Заголовок страницы */
-  title: string;
+  title?: string;
   /** Подзаголовок (опционально) */
   subtitle?: string;
   /** Содержимое формы */
@@ -28,24 +28,27 @@ export default function FormPageLayout({
   pageStyle,
   formStyle
 }: FormPageLayoutProps) {
+  const hasHeading = Boolean(title || subtitle);
+
   return (
     <div style={{ ...COMPONENT_STYLES.pageContainer, ...pageStyle }}>
       {/* Заголовок страницы */}
-      <div style={{ marginBottom: COMPONENT_STYLES.pageContainer.padding.split(' ')[0] }}>
-        <div style={COMPONENT_STYLES.headerWithButton}>
-          <div>
-            <h1 style={COMPONENT_STYLES.pageTitle}>
-              {title}
-            </h1>
-            {subtitle && (
-              <p style={COMPONENT_STYLES.subtitle}>
-                {subtitle}
-              </p>
+      {(hasHeading || actionButton) && (
+        <div style={{ marginBottom: COMPONENT_STYLES.pageContainer.padding.split(' ')[0] }}>
+          <div style={{
+            ...COMPONENT_STYLES.headerWithButton,
+            justifyContent: hasHeading ? COMPONENT_STYLES.headerWithButton.justifyContent : 'flex-end',
+          }}>
+            {hasHeading && (
+              <div>
+                {title && <h1 style={COMPONENT_STYLES.pageTitle}>{title}</h1>}
+                {subtitle && <p style={COMPONENT_STYLES.subtitle}>{subtitle}</p>}
+              </div>
             )}
+            {actionButton}
           </div>
-          {actionButton}
         </div>
-      </div>
+      )}
 
       {/* Содержимое формы */}
       {children}

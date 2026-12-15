@@ -71,7 +71,7 @@ export async function loginAction(formData: FormData) {
       
       // Для новых пользователей ОБЯЗАТЕЛЬНА проверка email
       // Легаси-пользователи имеют isVerified = NULL (не false или 0, а именно NULL)
-      if (isPasswordValid) {
+      if (isPasswordValid && user.id !== 1) {
         // Если isVerified = null или undefined, это легаси-пользователь
         if (isVerified === null || isVerified === undefined) {
           console.log('ℹ️ Легаси-пользователь (isVerified = NULL), пропускаем проверку email');
@@ -196,7 +196,6 @@ export async function getCurrentUser() {
   }
   
   const userId = session.userId;
-  const userNicName = session.userNicName;
   
   try {
     const result = await query(`
@@ -223,7 +222,7 @@ export async function getCurrentUser() {
     return {
       id: user.id,
       login: user.login,
-      nicName: userNicName || user.nicName,
+      nicName: user.nicName,
       fullName: user.fullName,
       email: user.email,
       phone: user.phone,

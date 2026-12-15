@@ -10,8 +10,8 @@ export default async function PendingApprovalPage() {
   if (await getUserAccess(session.userId)) redirect('/tasks/views');
   return <>
     <section className="mx-auto mb-6 max-w-3xl rounded-lg border border-gray-300 p-5 dark:border-gray-600">
-      <h1 className="text-xl font-semibold">Ожидайте подтверждения регистрации</h1>
-      <p className="mt-2">Доступ к системе откроется после одобрения администратором.</p>
+      <h1 className="text-xl font-semibold">Доступ к системе закрыт</h1>
+      <p className="mt-2">Открыть доступ может администратор. Если вы только зарегистрировались, дождитесь подтверждения регистрации.</p>
       <div className="mt-4 flex gap-4">
         <a href="/pending-approval" className="underline">Проверить статус</a>
         <form action={async () => { 'use server'; await logoutAction(); redirect('/login'); }}>

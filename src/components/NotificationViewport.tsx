@@ -23,9 +23,12 @@ export default function NotificationViewport() {
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || notifications.length === 0) return;
-    host.showPopover?.();
-    return () => { if (host.matches(':popover-open')) host.hidePopover?.(); };
+    // A dialog can be removed before its MutationObserver moves the portal.
+    if (!host?.isConnected || notifications.length === 0) return;
+    if (!host.matches(':popover-open')) host.showPopover?.();
+    return () => {
+      if (host.isConnected && host.matches(':popover-open')) host.hidePopover?.();
+    };
   }, [target, notifications.length]);
 
   if (!target || !notifications.length) return null;

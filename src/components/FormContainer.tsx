@@ -3,6 +3,7 @@ import React, { ReactNode } from 'react';
 interface FormContainerProps {
   /** Server action для формы */
   action?: string | ((formData: FormData) => void);
+  onSubmit?: React.FormEventHandler<HTMLFormElement>;
   /** Содержимое формы (поля) */
   children: ReactNode;
   /** Кнопки формы */
@@ -19,6 +20,7 @@ interface FormContainerProps {
  */
 export default function FormContainer({
   action,
+  onSubmit,
   children,
   buttons,
   useGrid = false,
@@ -27,6 +29,7 @@ export default function FormContainer({
   return (
     <form 
       action={action}
+      onSubmit={onSubmit}
       className={`
         bg-white dark:bg-gray-800 
         rounded-lg shadow-md 

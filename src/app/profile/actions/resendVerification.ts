@@ -1,71 +1,48 @@
-'use server';
-import { requireApprovedUser } from '@/lib/requireApprovedUser';
+﻿'use server';
 
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { query } from '@/db/connect';
 import { sendVerificationEmail } from '@/lib/email';
-import crypto from 'crypto';
+import { randomBytes } from 'node:crypto';
 
-/**
- * Повторная отправка письма подтверждения email
- */
-export async function resendVerificationEmail(userId: number, email: string) {
-  await requireApprovedUser();
+export async function resendVerificationEmail(userId: number) {
   try {
-    console.log('📧 Resending verification email for userId:', userId, 'email:', email);
-
-    // 1. Проверяем, не подтверждён ли уже email
-    const userResult = await query(
-      `SELECT isVerified FROM [Users] WHERE id = @userId`,
-      { userId }
-    );
-
-    if (!userResult || userResult.length === 0) {
-      return { error: 'Пользователь не найден' };
+    const actorId = await requireApprovedUser();
+    if (!Number.isInteger(userId) || userId < 1 || userId > 2147483647 ||
+      (actorId !== userId && actorId !== 1)) {
+      return { error: 'Доступ к подтверждению почты запрещён' };
     }
 
-    if (userResult[0].isVerified) {
-      return { error: 'Email уже подтверждён' };
-    }
+    const token = randomBytes(32).toString('hex');
+    const [user] = await query(`SET XACT_ABORT ON;
+      BEGIN TRY
+        BEGIN TRANSACTION;
+        DECLARE @email NVARCHAR(50), @isVerified BIT;
+        SELECT @email = email, @isVerified = isVerified
+          FROM dbo.[Users] WITH (UPDLOCK, HOLDLOCK) WHERE id = @userId;
 
-    // 2. Удаляем старые токены для этого пользователя
-    await query(
-      `DELETE FROM VerificationToken WHERE userId = @userId`,
-      { userId }
-    );
+        IF NULLIF(@email, N'') IS NOT NULL AND COALESCE(@isVerified, 0) = 0
+        BEGIN
+          DELETE FROM dbo.VerificationToken WHERE userId = @userId;
+          INSERT INTO dbo.VerificationToken (userId, token, expiresAt, createdAt)
+            VALUES (@userId, @token, DATEADD(HOUR, 24, SYSUTCDATETIME()), SYSUTCDATETIME());
+        END
 
-    // 3. Генерируем новый токен
-    const token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 часа
+        COMMIT TRANSACTION;
+        SELECT @email AS email, @isVerified AS isVerified;
+      END TRY
+      BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+      END CATCH;`, { userId, token });
 
-    console.log('🔑 Creating new token:', { 
-      userId, 
-      tokenPreview: token.substring(0, 10) + '...', 
-      expiresAt: expiresAt.toISOString() 
-    });
+    if (user?.isVerified) return { error: 'Email уже подтверждён' };
+    if (!user?.email) return { error: 'У пользователя нет сохранённого email' };
 
-    // 4. Сохраняем новый токен
-    await query(
-      `INSERT INTO VerificationToken (userId, token, expiresAt, createdAt)
-       VALUES (@userId, @token, @expiresAt, GETDATE())`,
-      { userId, token, expiresAt: expiresAt.toISOString() }
-    );
-
-    // 5. Отправляем email
-    const emailResult = await sendVerificationEmail(email, token);
-
-    if (emailResult.error) {
-      console.error('⚠️ Failed to send verification email');
-      return { error: 'Не удалось отправить письмо подтверждения. Попробуйте позже.' };
-    }
-
-    console.log('✅ Verification email resent successfully');
-    return { 
-      success: true, 
-      message: 'Письмо с подтверждением отправлено! Проверьте почту.' 
-    };
-
-  } catch (error) {
-    console.error('❌ Error resending verification email:', error);
-    return { error: 'Произошла ошибка. Попробуйте позже.' };
+    const result = await sendVerificationEmail(user.email, token);
+    if (result.error) return { error: 'Не удалось отправить письмо подтверждения. Попробуйте позже.' };
+    return { success: true };
+  } catch {
+    return { error: 'Не удалось отправить письмо подтверждения. Попробуйте позже.' };
   }
 }

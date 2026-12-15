@@ -32,3 +32,67 @@ test('success closes after 5 seconds; errors persist; close callbacks run once',
   assert.equal(updates, 4);
   unsubscribe();
 });
+
+test('notification popover survives a dialog being removed before the portal can move', () => {
+  const compiled = ts.transpileModule(fs.readFileSync('src/components/NotificationViewport.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const mod = { exports: {} };
+  const effects = [];
+  const dialog = {};
+  const body = {};
+  let target = dialog;
+  let observerCallback;
+  let shows = 0;
+  let hides = 0;
+  const host = {
+    isConnected: false,
+    open: false,
+    showPopover() {
+      assert.equal(this.isConnected, true);
+      this.open = true;
+      shows++;
+    },
+    hidePopover() {
+      assert.equal(this.isConnected, true);
+      this.open = false;
+      hides++;
+    },
+    matches: () => host.open,
+  };
+  const jsx = (type, props) => ({ type, props });
+  const dependencies = {
+    react: {
+      useState: () => [target, value => { target = value; }],
+      useRef: () => ({ current: host }),
+      useSyncExternalStore: () => [{ id: 1, type: 'success', message: 'User deleted' }],
+      useEffect: effect => effects.push(effect),
+    },
+    'react-dom': { createPortal: (element, container) => ({ element, container }) },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    '@/lib/notifications': {},
+  };
+  class Observer {
+    constructor(callback) { observerCallback = callback; }
+    observe() {}
+    disconnect() {}
+  }
+  const document = { body, querySelectorAll: () => [] };
+  new Function('require', 'exports', 'document', 'MutationObserver', compiled)(
+    name => dependencies[name], mod.exports, document, Observer,
+  );
+
+  assert.equal(mod.exports.default().container, dialog);
+  assert.doesNotThrow(() => effects[1]());
+  assert.equal(shows, 0);
+  effects[0]();
+  observerCallback();
+  host.isConnected = true;
+  effects.length = 0;
+  assert.equal(mod.exports.default().container, body);
+  const cleanup = effects[1]();
+  assert.equal(shows, 1);
+  host.isConnected = false;
+  assert.doesNotThrow(cleanup);
+  assert.equal(hides, 0);
+});

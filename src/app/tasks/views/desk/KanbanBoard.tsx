@@ -198,11 +198,7 @@ export default function KanbanBoard({
       const columnRect = columnElement.getBoundingClientRect();
       
       // Проверяем, является ли это последним столбцом
-      const activeStatuses = statuses.filter(status => 
-        status.status !== 'На паузе' && 
-        status.status !== 'Отменено'
-      );
-      const lastStatusId = activeStatuses[activeStatuses.length - 1]?.id;
+      const lastStatusId = statuses[statuses.length - 1]?.id;
       const isLastColumn = statusId === lastStatusId;
       
       // Используем актуальную ширину правой панели из state
@@ -277,15 +273,8 @@ export default function KanbanBoard({
     }
   };
 
-  // Фильтруем статусы: исключаем только "На паузе" и "Отменено"
-  const activeStatuses = statuses.filter(status => 
-    status.status !== 'На паузе' && 
-    status.status !== 'Отменено'
-  );
-  
-  // Группируем задачи по активным статусам (используем optimisticTasks)
   // Сортируем задачи по orderInStatus
-  const tasksByStatus = activeStatuses.map(status => ({
+  const tasksByStatus = statuses.map(status => ({
     status,
     tasks: optimisticTasks
       .filter(task => task.statusId === status.id && task.level === 0) // Только корневые задачи
@@ -608,7 +597,7 @@ export default function KanbanBoard({
         className="h-full p-4"
         style={{
           display: 'grid',
-          gridTemplateColumns: `repeat(${activeStatuses.length}, minmax(240px, 320px))`,
+          gridTemplateColumns: `repeat(${statuses.length}, minmax(240px, 320px))`,
           gap: '1rem',
           gridAutoFlow: 'column',
           gridTemplateRows: '1fr',
