@@ -13,12 +13,12 @@ import KanbanBoard from './desk/KanbanBoard';
 import TaskGanttDiagram from './gantt/TaskGanttDiagram';
 import InboxView from './inbox/InboxView';
 import ProjectView from './project/ProjectView';
+import Discussion from './project/components/Discussion';
+import type { TaskViewMode } from '../types';
 import { StatusTask } from '@/app/projects/actions/statusActions';
 import { filterTasksByEmployees } from '@/lib/taskFilters';
 import { notify } from '@/lib/notifications';
 import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
-
-type ViewMode = 'list' | 'desk' | 'gantt' | 'inbox' | 'project';
 
 interface Task {
   id: number;
@@ -92,7 +92,7 @@ export default function TaskViewLayout({
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
   
   // Состояние UI
-  const [currentView, setCurrentView] = useState<ViewMode>('desk'); // ✅ Канбан по умолчанию
+  const [currentView, setCurrentView] = useState<TaskViewMode>('desk'); // ✅ Канбан по умолчанию
   const [showHiddenColumns, setShowHiddenColumns] = useState(false);
   const [expandedKanban, setExpandedKanban] = useState<{ companyId: number; tasks: Task[] } | null>(null);
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
@@ -141,11 +141,11 @@ export default function TaskViewLayout({
   useEffect(() => {
     const initializeFromStorage = async () => {
       // Восстанавливаем UI состояние
-      const savedView = localStorage.getItem('taskView') as ViewMode;
+      const savedView = localStorage.getItem('taskView') as TaskViewMode;
       const savedLeftPanelVisible = localStorage.getItem('leftPanelVisible');
       setOnlyMyTasks(localStorage.getItem(`onlyMyTasks:${currentUserId}`) === 'true');
       
-      if (savedView && ['list', 'desk', 'gantt', 'inbox', 'project'].includes(savedView)) {
+      if (savedView && ['list', 'desk', 'gantt', 'inbox', 'project', 'discussion'].includes(savedView)) {
         setCurrentView(savedView);
       }
       if (savedLeftPanelVisible !== null) {
@@ -247,7 +247,7 @@ export default function TaskViewLayout({
   };
 
   // Обработчики изменений (БЕЗ перерисовки всего компонента)
-  const handleViewChange = (view: ViewMode) => {
+  const handleViewChange = (view: TaskViewMode) => {
     if (view === 'inbox') router.refresh();
     setCurrentView(view);
     localStorage.setItem('taskView', view);
@@ -293,7 +293,7 @@ export default function TaskViewLayout({
     setOnlyMyTasks(enabled);
     localStorage.setItem(`onlyMyTasks:${currentUserId}`, String(enabled));
     setSelectedTask(null);
-    if (currentView === 'inbox' || currentView === 'project') {
+    if (currentView === 'inbox' || currentView === 'project' || currentView === 'discussion') {
       handleViewChange('desk');
     }
   };
@@ -385,7 +385,17 @@ export default function TaskViewLayout({
       case 'inbox':
         return <InboxView tasks={tasks} currentUserId={currentUserId} tasksHistory={tasksHistory} tasksStatsMap={tasksStatsMap} onOpenTask={handleOpenInboxTask} />;
       case 'project':
-        return <ProjectView projectId={selectedProjectId} currentUserId={currentUserId} />;
+        return <ProjectView projectId={selectedProjectId} />;
+      case 'discussion':
+        return selectedProjectId > 0 ? (
+          <div className="flex min-h-0 flex-1 flex-col p-4">
+            <Discussion key={selectedProjectId} projectId={selectedProjectId} currentUserId={currentUserId} />
+          </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+            {isPending ? 'Загрузка проекта…' : 'Выберите проект, чтобы открыть обсуждение'}
+          </div>
+        );
       default:
         return <KanbanBoard {...commonProps} statuses={visibleStatuses} />;
     }

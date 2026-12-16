@@ -2,14 +2,15 @@
 
 import { useState } from 'react';
 import { useTheme } from '@/providers/ThemeProvider';
+import type { TaskViewMode } from '../../types';
 import TaskHelpDialog from './TaskHelpDialog';
 
 interface NavigationHeaderProps {
   helpContent: string;
   isLeftPanelVisible: boolean;
   onToggleLeftPanel: () => void;
-  currentView?: 'list' | 'desk' | 'gantt' | 'inbox' | 'project';
-  onViewChange?: (view: 'list' | 'desk' | 'gantt' | 'inbox' | 'project') => void;
+  currentView?: TaskViewMode;
+  onViewChange?: (view: TaskViewMode) => void;
   showHiddenColumns?: boolean;
   isLoadingHiddenColumns?: boolean;
   onToggleHiddenColumns?: () => void;
@@ -46,6 +47,8 @@ export default function Header({
         return 'Входящие';
       case 'project':
         return 'Детали проекта';
+      case 'discussion':
+        return 'Обсуждение';
       default:
         return 'Задачи';
     }

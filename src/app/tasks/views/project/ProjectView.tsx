@@ -4,24 +4,20 @@ import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { getProjectDetails, ProjectDetails } from './actions/getDetails';
 import { getProjectDocuments, getTaskDocuments, ProjectDocument } from './actions/getDocuments';
-import { getProjectMessages, ProjectMessage } from './actions/getMessages';
 import { getProjectTaskStats, ProjectTaskStats } from './actions/getTasks';
 import Description from './components/Description';
 import Documents from './components/Documents';
-import Discussion from './components/Discussion';
 import Secrets from './components/Secrets';
 import History from './components/History';
 
 interface ProjectViewProps {
   projectId: number;
-  currentUserId: number;
 }
 
-export default function ProjectView({ projectId, currentUserId }: ProjectViewProps) {
+export default function ProjectView({ projectId }: ProjectViewProps) {
   const [project, setProject] = useState<ProjectDetails | null>(null);
   const [projectDocuments, setProjectDocuments] = useState<ProjectDocument[]>([]);
   const [taskDocuments, setTaskDocuments] = useState<ProjectDocument[]>([]);
-  const [messages, setMessages] = useState<ProjectMessage[]>([]);
   const [taskStats, setTaskStats] = useState<ProjectTaskStats>({ totalTasks: 0, completedTasks: 0, inProgressTasks: 0, todoTasks: 0 });
   const [activeTab, setActiveTab] = useState('description');
   const [isLoading, setIsLoading] = useState(true);
@@ -34,18 +30,16 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
   const loadProjectData = async () => {
     try {
       setIsLoading(true);
-      const [projectData, projectDocsData, taskDocsData, messagesData, taskStatsData] = await Promise.all([
+      const [projectData, projectDocsData, taskDocsData, taskStatsData] = await Promise.all([
         getProjectDetails(projectId),
         getProjectDocuments(projectId),
         getTaskDocuments(projectId),
-        getProjectMessages(projectId),
         getProjectTaskStats(projectId)
       ]);
       
       setProject(projectData);
       setProjectDocuments(projectDocsData);
       setTaskDocuments(taskDocsData);
-      setMessages(messagesData);
       setTaskStats(taskStatsData);
     } catch (error) {
       console.error('Ошибка загрузки данных проекта:', error);
@@ -116,16 +110,6 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
         </svg>
       ),
       count: projectDocuments.length + taskDocuments.length 
-    },
-    { 
-      id: 'discussion', 
-      label: 'Обсуждение', 
-      icon: (
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-        </svg>
-      ),
-      count: messages.length 
     },
     { 
       id: 'history',
@@ -243,18 +227,6 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
             taskDocuments={taskDocuments}
             onDocumentsChanged={refreshProjectDocuments}
           />
-        )}
-
-        {activeTab === 'discussion' && (
-          <div className="flex-1 flex flex-col min-h-0 px-6 py-4">
-            <Discussion
-              key={projectId}
-              projectId={projectId}
-              currentUserId={currentUserId}
-              onMessagesChanged={setMessages}
-              onDocumentsChanged={refreshProjectDocuments}
-            />
-          </div>
         )}
 
         {activeTab === 'secrets' && (

@@ -18,6 +18,25 @@ function loadMessageContent() {
   });
 }
 
+test('clipboard screenshots become image attachments while plain text stays native', async () => {
+  const { clipboardImageFiles, isChatImageType } = load('src/app/tasks/views/project/chatImages.ts', {
+    '@/lib/fileValidation': load('src/lib/fileValidation.ts'),
+  });
+  const screenshot = new File([Uint8Array.of(1, 2, 3)], '', { type: 'image/png' });
+  const data = {
+    files: [screenshot],
+    items: [{ kind: 'file', type: 'image/png', getAsFile: () => screenshot }],
+  };
+  const [image, duplicate] = clipboardImageFiles(data);
+  assert.equal(duplicate, undefined);
+  assert.equal(image.type, 'image/png');
+  assert.match(image.name, /\.png$/);
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), Uint8Array.of(1, 2, 3));
+  assert.equal(clipboardImageFiles({ ...data, files: [] })[0].name, image.name);
+  assert.deepEqual(clipboardImageFiles({ files: [], items: [{ kind: 'string', type: 'text/plain' }] }), []);
+  assert.equal(isChatImageType('image/svg+xml'), false);
+});
+
 test('project uploads save metadata and binary content together after checking project access', async () => {
   const contents = Uint8Array.of(0, 1, 128, 255);
   let allowed = true;

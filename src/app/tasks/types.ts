@@ -1,3 +1,5 @@
+export type TaskViewMode = 'list' | 'desk' | 'gantt' | 'inbox' | 'project' | 'discussion';
+
 // Основной тип задачи
 export type Task = {
   id: number;

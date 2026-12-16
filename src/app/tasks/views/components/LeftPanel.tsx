@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { TaskViewMode } from '../../types';
 import SidebarProfile from './SidebarProfile';
 
 interface UserCompany {
@@ -25,8 +26,8 @@ interface LeftPanelProps {
   selectedProjectId: number;
   onProjectChange: (projectId: number) => void;
   isPending: boolean;
-  onViewChange?: (view: 'list' | 'desk' | 'gantt' | 'inbox' | 'project') => void;
-  currentView?: 'list' | 'desk' | 'gantt' | 'inbox' | 'project';
+  onViewChange?: (view: TaskViewMode) => void;
+  currentView?: TaskViewMode;
   unreadCount?: number;
   onCloseTaskDetails?: () => void;
 }
@@ -204,6 +205,23 @@ export default function LeftPanel({
 
       {/* Дополнительные фильтры можно добавить здесь */}
       <div className="flex-1 min-h-0 p-4 overflow-y-auto">
+        {selectedProjectId > 0 && onViewChange && (
+          <button
+            type="button"
+            onClick={() => onViewChange('discussion')}
+            aria-current={currentView === 'discussion' ? 'page' : undefined}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
+              currentView === 'discussion'
+                ? 'bg-gray-500 text-white'
+                : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'
+            }`}
+          >
+            <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+            Обсуждение
+          </button>
+        )}
         {isPending && (
           <div className="text-center py-4">
             <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-gray-300 border-t-blue-500"></div>

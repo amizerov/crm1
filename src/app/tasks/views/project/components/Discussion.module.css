@@ -1,0 +1,14 @@
+.conversation {
+  --pattern-ink: color-mix(in srgb, var(--color-blue-600) 11%, transparent);
+  --conversation-surface: linear-gradient(135deg, var(--color-blue-100), var(--color-blue-50));
+  background-image:
+    radial-gradient(circle at 25% 25%, var(--pattern-ink) 1px, transparent 2px),
+    radial-gradient(circle at 75% 75%, transparent 6px, var(--pattern-ink) 6px 7px, transparent 7.5px),
+    var(--conversation-surface);
+  background-size: 32px 32px, 64px 64px, 100% 100%;
+}
+
+:global(.dark) .conversation {
+  --pattern-ink: color-mix(in srgb, var(--color-blue-300) 11%, transparent);
+  --conversation-surface: linear-gradient(135deg, var(--color-gray-900), var(--color-blue-950));
+}
