@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { projectAccessCondition } from '../projectAccess';
 
 export interface ProjectDetails {
   id: number;
@@ -43,22 +44,7 @@ export async function getProjectDetails(projectId: number): Promise<ProjectDetai
       LEFT JOIN Company c ON p.companyId = c.id
       LEFT JOIN [Users] u ON p.userId = u.id
       WHERE p.id = @projectId
-        AND (
-          EXISTS (
-            SELECT 1
-            FROM Company ownerCompany
-            WHERE ownerCompany.id = p.companyId
-              AND ownerCompany.ownerId = @userId
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM Project_Employee pe
-            INNER JOIN Employee e ON e.id = pe.employeeId
-            WHERE pe.projectId = p.id
-              AND e.companyId = p.companyId
-              AND e.userId = @userId
-          )
-        )
+        AND ${projectAccessCondition('@userId')}
     `, {
       projectId,
       userId: currentUser.id

@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { connectDB, query } from '@/db/connect';
 import sql from 'mssql';
 import { logTaskHistory } from './taskHistory';
+import { notifyTaskStatusChange } from '../taskEmail';
 
 interface UpdateTaskStatusResult {
   success: boolean;
@@ -14,7 +15,7 @@ export async function updateTaskStatus(
   taskId: number,
   newStatusId: number
 ): Promise<UpdateTaskStatusResult> {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     if (!taskId || !newStatusId) {
       return { success: false, error: 'Недостаточно данных' };
@@ -32,15 +33,17 @@ export async function updateTaskStatus(
 
     const pool = await connectDB();
     
-    await pool
+    const updated = await pool
       .request()
       .input('taskId', sql.Int, taskId)
       .input('statusId', sql.Int, newStatusId)
       .query(`
         UPDATE Task 
         SET statusId = @statusId, dtu = GETDATE()
+        OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
         WHERE id = @taskId
       `);
+    notifyTaskStatusChange(taskId, actorId, updated.recordset[0]);
 
     // Получаем новый статус после обновления
     const newStatusData = await query(`

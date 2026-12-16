@@ -39,7 +39,8 @@ const emailLabels = {
   unverified: 'Ожидает подтверждения',
 };
 
-const controlClass = 'rounded-md border border-gray-300 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-800';
+const controlBaseClass = 'rounded-md border border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-800';
+const controlClass = controlBaseClass + ' px-3 py-2';
 const pageButtonClass = controlClass + ' enabled:cursor-pointer enabled:hover:bg-gray-100 disabled:opacity-50 dark:enabled:hover:bg-gray-700';
 const pageSizes = [10, 25, 50];
 
@@ -132,10 +133,7 @@ export default function UserTable({ users }: { users: UserRow[] }) {
                               setAccessFilter(event.target.value);
                               setPage(1);
                             }}
-                            className={'h-7 cursor-pointer rounded-md border bg-white px-1 text-xs font-medium dark:bg-gray-800 ' +
-                              (accessFilter === 'all'
-                                ? 'border-gray-300 text-gray-700 dark:border-gray-600 dark:text-gray-200'
-                                : 'border-blue-500 text-blue-700 dark:border-blue-400 dark:text-blue-300')}
+                            className={controlBaseClass + ' h-7 cursor-pointer px-1 text-xs font-normal'}
                           >
                             <option value="all">Все</option>
                             <option value="open">Открыт</option>

@@ -5,6 +5,7 @@ import { connectDB } from '@/db/connect';
 import sql from 'mssql';
 import { logTaskHistory } from './taskHistory';
 import { query } from '@/db/connect';
+import { notifyTaskStatusChange } from '../taskEmail';
 
 interface UpdateTaskFromKanbanInput {
   id: number;
@@ -24,7 +25,7 @@ interface UpdateTaskFromKanbanResult {
 }
 
 export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Promise<UpdateTaskFromKanbanResult> {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     // Получаем старые значения для сравнения
     const oldTask = await query(`
@@ -83,7 +84,7 @@ export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Pro
       }
     }
 
-    await pool
+    const updated = await pool
       .request()
       .input('id', sql.Int, data.id)
       .input('taskName', sql.NVarChar, data.taskName)
@@ -106,8 +107,10 @@ export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Pro
           startDate = @startDate,
           dedline = @dedline,
           dtu = GETDATE()
+        OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
         WHERE id = @id
       `);
+    notifyTaskStatusChange(data.id, actorId, updated.recordset[0]);
 
     // Получаем новые значения с именами для истории
     const newTask = await query(`

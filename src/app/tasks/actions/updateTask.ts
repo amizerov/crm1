@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect'
 import { redirect } from 'next/navigation'
+import { notifyTaskStatusChange } from '../taskEmail'
 
 export interface UpdateTaskData {
   id: number
@@ -19,7 +20,7 @@ export interface UpdateTaskData {
 }
 
 export async function updateTask(taskData: UpdateTaskData) {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     // Сначала проверяем, является ли задача корневой и изменилась ли компания
     const currentTask = await query(`
@@ -35,7 +36,7 @@ export async function updateTask(taskData: UpdateTaskData) {
                           taskData.companyId !== currentTask[0].companyId;
 
     // Обновляем основную задачу
-    await query(`
+    const [change] = await query(`
       UPDATE Task 
       SET parentId = @parentId,
           taskName = @taskName,
@@ -47,6 +48,7 @@ export async function updateTask(taskData: UpdateTaskData) {
           executorId = @executorId,
           companyId = @companyId,
           projectId = @projectId
+      OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
       WHERE id = @id
     `, {
       id: taskData.id,
@@ -61,6 +63,7 @@ export async function updateTask(taskData: UpdateTaskData) {
       companyId: taskData.companyId || null,
       projectId: taskData.projectId || null
     })
+    notifyTaskStatusChange(taskData.id, actorId, change)
 
     // Если это корневая задача и компания изменилась, обновляем все подзадачи
     if (isRootTask && companyChanged) {

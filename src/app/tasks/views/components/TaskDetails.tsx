@@ -161,12 +161,14 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   const [employees, setEmployees] = useState<Array<{id: number; Name: string; displayName?: string}>>([]);
   const [taskTypes, setTaskTypes] = useState<Array<{id: number; projectId: number; typeName: string; typeOrder: number; typeColor: string | null}>>([]);
   const [actions, setActions] = useState<TaskAction[]>([]);
+  const actionsTaskId = useRef(task.id);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [isPending, startTransition] = useTransition();
   const [isSaving, setIsSaving] = useState(false);
   
   // Загрузка справочников
   useEffect(() => {
+    actionsTaskId.current = task.id;
     const loadData = async () => {
       const [statusesData, prioritiesData, actionsData, checklistData, taskTypesData] = await Promise.all([
         getTaskStatuses(task.projectId),
@@ -674,6 +676,11 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             employees={employees}
             taskTypes={taskTypes}
             onFormDataChange={setFormData}
+            onQuestionSaved={() => {
+              void getTaskActions(task.id).then(updatedActions => {
+                if (actionsTaskId.current === task.id) setActions(updatedActions);
+              }).catch(console.error);
+            }}
           />
         )}
 

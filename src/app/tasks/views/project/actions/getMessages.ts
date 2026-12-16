@@ -7,6 +7,10 @@ import { resolve } from 'path';
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { notifyProjectMessagesChanged } from '@/lib/projectMessageEvents';
+import { after } from 'next/server';
+import { sendEmail } from '@/lib/email';
+import { hasUserAccess } from '@/lib/userApproval';
+import { projectAccessCondition } from '../projectAccess';
 
 export interface ProjectMessage {
   id: number;
@@ -57,11 +61,13 @@ export async function getProjectMessages(projectId: number): Promise<ProjectMess
         pa.dtu,
         ISNULL(u.nicName, u.fullName) as user_name
       FROM ProjectActions pa
+      JOIN Project p ON p.id = pa.project_id
       LEFT JOIN [Users] u ON pa.user_id = u.id
-      WHERE pa.project_id = @projectId
+      WHERE pa.project_id = @projectId AND ${projectAccessCondition('@userId')}
       ORDER BY pa.dtc ASC
     `, {
-      projectId
+      projectId,
+      userId: currentUser.id
     });
 
     const messages = (result as any).recordset || result;
@@ -82,24 +88,75 @@ export async function addProjectMessage(projectId: number, message: string): Pro
       throw new Error('Пользователь не авторизован');
     }
 
-    if (!message.trim()) {
+    if (typeof message !== 'string' || !message.trim()) {
       throw new Error('Сообщение не может быть пустым');
     }
+    if (!Number.isInteger(projectId) || projectId < 1 || projectId > 2147483647) {
+      throw new Error('Некорректный проект');
+    }
 
-    await query(`
+    const description = message.trim();
+    const [savedMessage] = await query(`
       INSERT INTO ProjectActions (project_id, user_id, description, dtc)
-      VALUES (@projectId, @userId, @message, GETDATE())
+      OUTPUT INSERTED.id
+      SELECT p.id, @userId, @message, GETDATE()
+      FROM Project p
+      WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
     `, {
       projectId,
       userId: currentUser.id,
-      message: message.trim()
+      message: description
     });
+    if (!savedMessage) throw new Error('Проект недоступен');
 
     notifyProjectMessagesChanged(projectId);
+    const author = currentUser.nicName || currentUser.fullName || currentUser.login;
+    after(async () => {
+      try {
+        await emailProjectMessage(projectId, author, description);
+      } catch (error) {
+        console.error('Ошибка рассылки сообщения проекта', { projectId, messageId: savedMessage.id, error });
+      }
+    });
   } catch (error) {
     console.error('Ошибка при добавлении сообщения:', error);
     throw error;
   }
+}
+
+async function emailProjectMessage(projectId: number, author: string, description: string) {
+  const users = await query(`
+    SELECT p.projectName, u.id, u.email, u.isAprooved, u.isVerified
+    FROM Project p
+    JOIN [Users] u ON ${projectAccessCondition('u.id')}
+    WHERE p.id = @projectId AND u.email IS NOT NULL
+  `, { projectId });
+
+  const recipients = new Map<string, string>();
+  for (const user of users) {
+    const email = user.email.trim();
+    if (hasUserAccess(user) && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) {
+      recipients.set(email.toLowerCase(), email);
+    }
+  }
+  if (!recipients.size) return;
+
+  const { text, attachments } = parseMessageDescription(description);
+  const projectName = users[0].projectName;
+  const names = attachments.map(attachment => attachment.name).filter(Boolean);
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
+  const body = [
+    `Проект: ${projectName}\nАвтор: ${author}`,
+    text,
+    names.length ? `Вложения в чате: ${names.join(', ')}` : '',
+    appUrl ? `Открыть CRM: ${appUrl}/tasks/views` : '',
+  ].filter(Boolean).join('\n\n');
+
+  const results = await Promise.allSettled(Array.from(recipients.values(), email =>
+    sendEmail(email, `[TMS] Новое сообщение в проекте «${projectName}»`, '', body)
+  ));
+  const failed = results.filter(result => result.status === 'rejected' || !result.value.success).length;
+  if (failed) console.error('Не доставлены письма чата проекта', { projectId, failed });
 }
 
 export async function updateProjectMessageText(
@@ -252,9 +309,10 @@ async function getOwnedMessage(
   userId: number
 ): Promise<ProjectMessageRecord | null> {
   const result = await query(`
-    SELECT id, project_id, user_id, description
-    FROM ProjectActions
-    WHERE id = @messageId AND user_id = @userId
+    SELECT pa.id, pa.project_id, pa.user_id, pa.description
+    FROM ProjectActions pa
+    JOIN Project p ON p.id = pa.project_id
+    WHERE pa.id = @messageId AND pa.user_id = @userId AND ${projectAccessCondition('@userId')}
   `, {
     messageId,
     userId,
@@ -272,7 +330,10 @@ function parseMessageDescription(description: string) {
   for (const line of lines) {
     if (line.startsWith(ATTACHMENT_PREFIX)) {
       try {
-        attachments.push(JSON.parse(line.slice(ATTACHMENT_PREFIX.length)));
+        const attachment = JSON.parse(line.slice(ATTACHMENT_PREFIX.length));
+        if (typeof attachment?.name === 'string' && typeof attachment?.path === 'string') {
+          attachments.push(attachment);
+        }
       } catch {
         textLines.push(line);
       }

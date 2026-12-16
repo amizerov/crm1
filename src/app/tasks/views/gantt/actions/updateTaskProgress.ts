@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { revalidatePath } from 'next/cache';
 import { getConnection, sql } from '@/db/connect';
+import { notifyTaskStatusChange } from '../../../taskEmail';
 
 interface UpdateTaskProgressResult {
   success: boolean;
@@ -23,7 +24,7 @@ export async function updateTaskProgress(
   progress: number,
   statuses: Array<{ id: number; stepOrder: number; status: string }>
 ): Promise<UpdateTaskProgressResult> {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     console.log('📊 updateTaskProgress:', { taskId, progress });
 
@@ -77,8 +78,10 @@ export async function updateTaskProgress(
         SET 
           statusId = @statusId,
           dtu = GETDATE()
+        OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
         WHERE id = @taskId
       `);
+    notifyTaskStatusChange(taskId, actorId, result.recordset[0]);
 
     console.log('✅ Task progress updated:', result.rowsAffected);
 

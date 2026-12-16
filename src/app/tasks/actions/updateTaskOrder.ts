@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 import { logTaskHistory } from './taskHistory';
+import { notifyTaskStatusChange } from '../taskEmail';
 
 export async function updateTaskOrder(taskId: number, newStatusId: number, newOrder: number) {
   await requireApprovedUser();
@@ -53,13 +54,15 @@ export async function updateTaskOrder(taskId: number, newStatusId: number, newOr
 
       // 2.2. Перемещаем задачу
       console.log('💾 Moving task to new column');
-      await query(`
+      const [change] = await query(`
         UPDATE Task 
         SET statusId = @newStatusId,
             orderInStatus = @newOrder,
             dtu = GETDATE()
+        OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
         WHERE id = @taskId
       `, { taskId, newStatusId, newOrder });
+      notifyTaskStatusChange(taskId, currentUser.id, change);
 
       // 2.3. ВАЖНО: Перенумеровываем задачи в старой колонке (убираем пропуск)
       console.log('📝 Renumbering old column:', oldStatusId);
