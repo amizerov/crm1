@@ -347,7 +347,7 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
                     type="button"
                     aria-pressed={selectedDocumentId === doc.id}
                     title={doc.originalName}
-                    className="block w-full cursor-default text-left text-sm font-medium text-gray-900 dark:text-gray-100 truncate"
+                    className="block w-full text-left text-sm font-medium text-gray-900 dark:text-gray-100 truncate"
                   >
                     {doc.originalName}
                   </button>

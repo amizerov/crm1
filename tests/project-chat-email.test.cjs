@@ -201,3 +201,34 @@ test('project roster returns only approved members and their display names', asy
   });
   assert.deepEqual(await getProjectMembers(7), [{ id: 1, name: 'Owner' }, { id: 5, name: 'Participant' }]);
 });
+
+test('project viewers can load the creator avatar even before the creator posts', async () => {
+  let canViewProject = true;
+  let reads = 0;
+  const { GET } = load('src/app/api/projects/[id]/avatars/[userId]/route.ts', {
+    '@/lib/session': { getSession: async () => ({ isLoggedIn: true, userId: 5 }) },
+    '@/lib/profileAvatar': { avatarPath: id => `user-${id}.webp` },
+    '@/app/tasks/views/project/projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
+    '@/db/connect': { query: async (statement, params) => {
+      assert.match(statement, /e\.userId = @userId/);
+      assert.match(statement, /AND \(\s*p\.userId = @authorId\s+OR EXISTS/);
+      assert.deepEqual(params, { projectId: 7, userId: 5, authorId: 3 });
+      return canViewProject ? [{ id: 7 }] : [];
+    } },
+    'node:fs/promises': { readFile: async path => {
+      assert.equal(path, 'user-3.webp');
+      reads++;
+      return Buffer.from([1, 2, 3]);
+    } },
+  });
+  const response = () => GET(new Request('http://localhost/api/projects/7/avatars/3'), {
+    params: Promise.resolve({ id: '7', userId: '3' }),
+  });
+
+  const image = await response();
+  assert.equal(image.headers.get('Content-Type'), 'image/webp');
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), Uint8Array.of(1, 2, 3));
+  canViewProject = false;
+  assert.equal((await response()).status, 404);
+  assert.equal(reads, 1);
+});

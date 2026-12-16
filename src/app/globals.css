@@ -3,6 +3,17 @@
 /* Настройка темной темы для Tailwind CSS v4 */
 @custom-variant dark (&:where(.dark, .dark *));
 
+@layer base {
+  :where(button, input[type="button"], input[type="submit"], input[type="reset"],
+    input[type="image"], input[type="checkbox"], input[type="radio"], [role="button"], [role="tab"]) {
+    cursor: pointer;
+  }
+
+  :where(button, input, [role="button"], [role="tab"]):is(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+  }
+}
+
 /* CSS переменные */
 :root {
   --background: #ffffff;

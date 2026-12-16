@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Image from 'next/image';
 import { getProjectDetails, ProjectDetails } from './actions/getDetails';
 import { getProjectDocuments, getTaskDocuments, ProjectDocument } from './actions/getDocuments';
 import { getProjectMessages, ProjectMessage } from './actions/getMessages';
@@ -24,6 +25,7 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
   const [taskStats, setTaskStats] = useState<ProjectTaskStats>({ totalTasks: 0, completedTasks: 0, inProgressTasks: 0, todoTasks: 0 });
   const [activeTab, setActiveTab] = useState('description');
   const [isLoading, setIsLoading] = useState(true);
+  const [unavailableAvatar, setUnavailableAvatar] = useState<string | null>(null);
 
   useEffect(() => {
     loadProjectData();
@@ -91,6 +93,9 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
       </div>
     );
   }
+
+  const creatorName = project.userNicName?.trim() || project.userFullName?.trim();
+  const creatorAvatar = project.userId ? `/api/projects/${project.id}/avatars/${project.userId}` : null;
 
   const tabs = [
     { 
@@ -170,15 +175,20 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
           
           {/* Информация о создателе */}
           <div className="flex items-center gap-2 text-sm">
-            <div className="w-8 h-8 bg-blue-100 dark:bg-blue-900 rounded-full flex items-center justify-center">
-              <span className="text-blue-600 dark:text-blue-300 text-sm font-medium">
-                {(project.userNicName || project.userFullName || 'У').charAt(0).toUpperCase()}
-              </span>
+            <div aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 dark:bg-blue-900">
+              {creatorAvatar && creatorAvatar !== unavailableAvatar ? (
+                <Image src={creatorAvatar} alt="" width={32} height={32} unoptimized
+                  className="size-full object-cover" onError={() => setUnavailableAvatar(creatorAvatar)} />
+              ) : (
+                <span className="text-sm font-medium text-blue-600 dark:text-blue-300">
+                  {(creatorName || 'У').charAt(0).toUpperCase()}
+                </span>
+              )}
             </div>
             <div className="text-right">
               <div className="text-gray-500 dark:text-gray-400 text-xs">Создатель</div>
               <div className="font-medium text-gray-900 dark:text-gray-100">
-                {project.userNicName || project.userFullName || 'Неизвестный'}
+                {creatorName || 'Неизвестный'}
               </div>
             </div>
           </div>

@@ -20,7 +20,8 @@ export async function GET(_request: Request, { params }: Context) {
   const [allowed] = await query(`SELECT p.id FROM Project p
     WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
       AND (
-        EXISTS (SELECT 1 FROM ProjectActions pa WHERE pa.project_id = p.id AND pa.user_id = @authorId)
+        p.userId = @authorId
+        OR EXISTS (SELECT 1 FROM ProjectActions pa WHERE pa.project_id = p.id AND pa.user_id = @authorId)
         OR EXISTS (SELECT 1 FROM [Users] u WHERE u.id = @authorId AND ${projectAccessCondition('u.id')})
       )`,
   { projectId, userId: session.userId, authorId });
