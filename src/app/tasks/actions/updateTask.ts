@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { query } from '@/db/connect'
 import { redirect } from 'next/navigation'
 import { notifyTaskStatusChange } from '../taskEmail'
+import { projectExecutorCondition, unavailableExecutorMessage } from '../projectExecutors'
 
 export interface UpdateTaskData {
   id: number
@@ -14,17 +15,18 @@ export interface UpdateTaskData {
   dedline?: string
   statusId: number
   priorityId?: number
-  executorId?: number
-  companyId?: number
-  projectId?: number
+  executorId?: number | null
+  companyId?: number | null
+  projectId?: number | null
 }
 
 export async function updateTask(taskData: UpdateTaskData) {
   const actorId = await requireApprovedUser();
+  let updated = false;
   try {
     // Сначала проверяем, является ли задача корневой и изменилась ли компания
     const currentTask = await query(`
-      SELECT parentId, companyId FROM Task WHERE id = @id
+      SELECT parentId, companyId, projectId, executorId FROM Task WHERE id = @id
     `, { id: taskData.id });
 
     if (currentTask.length === 0) {
@@ -34,6 +36,8 @@ export async function updateTask(taskData: UpdateTaskData) {
     const isRootTask = !currentTask[0].parentId;
     const companyChanged = taskData.companyId !== undefined && 
                           taskData.companyId !== currentTask[0].companyId;
+    const projectId = taskData.projectId === undefined ? currentTask[0].projectId : taskData.projectId;
+    const executorId = taskData.executorId === undefined ? currentTask[0].executorId : taskData.executorId;
 
     // Обновляем основную задачу
     const [change] = await query(`
@@ -50,24 +54,28 @@ export async function updateTask(taskData: UpdateTaskData) {
           projectId = @projectId
       OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
       WHERE id = @id
+        AND ((projectId = @projectId AND executorId = @executorId) OR ${projectExecutorCondition('@projectId')})
     `, {
       id: taskData.id,
-      parentId: taskData.parentId || null,
+      parentId: taskData.parentId ?? currentTask[0].parentId,
       taskName: taskData.taskName,
       description: taskData.description || null,
       startDate: taskData.startDate || null,
       dedline: taskData.dedline || null,
       statusId: taskData.statusId,
       priorityId: taskData.priorityId || null,
-      executorId: taskData.executorId || null,
-      companyId: taskData.companyId || null,
-      projectId: taskData.projectId || null
+      executorId,
+      companyId: taskData.companyId === undefined ? currentTask[0].companyId : taskData.companyId,
+      projectId
     })
-    notifyTaskStatusChange(taskData.id, actorId, change)
+    if (change) {
+      updated = true;
+      notifyTaskStatusChange(taskData.id, actorId, change)
 
-    // Если это корневая задача и компания изменилась, обновляем все подзадачи
-    if (isRootTask && companyChanged) {
-      await updateSubtasksCompany(taskData.id, taskData.companyId || null);
+      // Если это корневая задача и компания изменилась, обновляем все подзадачи
+      if (isRootTask && companyChanged) {
+        await updateSubtasksCompany(taskData.id, taskData.companyId || null);
+      }
     }
 
   } catch (error) {
@@ -75,6 +83,7 @@ export async function updateTask(taskData: UpdateTaskData) {
     throw new Error('Failed to update task')
   }
 
+  if (!updated) throw new Error(unavailableExecutorMessage)
   redirect('/tasks')
 }
 
@@ -117,6 +126,7 @@ export async function getTaskById(id: number) {
         t.statusId,
         t.priorityId,
         t.executorId,
+        e.Name AS executorName,
         t.userId,
         t.companyId,
         t.projectId,
@@ -126,6 +136,7 @@ export async function getTaskById(id: number) {
       FROM Task t
       LEFT JOIN StatusTask st ON t.statusId = st.id
       LEFT JOIN Priority p ON t.priorityId = p.id
+      LEFT JOIN Employee e ON t.executorId = e.id
       LEFT JOIN [Users] u ON t.executorId = u.id
       WHERE t.id = @id
     `, {

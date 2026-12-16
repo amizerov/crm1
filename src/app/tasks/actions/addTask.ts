@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect'
 import { getCurrentUser } from '@/app/(auth)/actions/login'
+import { projectExecutorCondition, unavailableExecutorMessage } from '../projectExecutors'
 
 export interface AddTaskData {
   parentId?: number
@@ -72,6 +73,7 @@ export async function addTask(formData: FormData) {
 
   console.log('Task data being inserted:', taskData)
 
+  let insertedTask;
   try {
     // Получаем максимальное значение orderInStatus для данного статуса
     const maxOrderResult = await query(`
@@ -83,10 +85,11 @@ export async function addTask(formData: FormData) {
     const maxOrder = maxOrderResult[0]?.maxOrder || 0;
     const newOrder = maxOrder + 1;
 
-    const result = await query(`
+    [insertedTask] = await query(`
       INSERT INTO Task (parentId, taskName, description, startDate, dedline, statusId, priorityId, executorId, userId, companyId, projectId, orderInStatus)
       OUTPUT INSERTED.id
-      VALUES (@parentId, @taskName, @description, @startDate, @dedline, @statusId, @priorityId, @executorId, @userId, @companyId, @projectId, @orderInStatus)
+      SELECT @parentId, @taskName, @description, @startDate, @dedline, @statusId, @priorityId, @executorId, @userId, @companyId, @projectId, @orderInStatus
+      WHERE ${projectExecutorCondition('@projectId')}
     `, {
       parentId: taskData.parentId || null,
       taskName: taskData.taskName,
@@ -108,4 +111,5 @@ export async function addTask(formData: FormData) {
     console.error('Task data that failed:', taskData)
     throw new Error('Failed to add task')
   }
+  if (!insertedTask) throw new Error(unavailableExecutorMessage)
 }

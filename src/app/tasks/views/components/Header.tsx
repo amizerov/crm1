@@ -7,8 +7,6 @@ interface NavigationHeaderProps {
   helpContent: string;
   isLeftPanelVisible: boolean;
   onToggleLeftPanel: () => void;
-  isFullscreen: boolean;
-  onToggleFullscreen: () => void;
   currentView?: 'list' | 'desk' | 'gantt' | 'inbox' | 'project';
   onViewChange?: (view: 'list' | 'desk' | 'gantt' | 'inbox' | 'project') => void;
   showHiddenColumns?: boolean;
@@ -20,8 +18,6 @@ export default function Header({
   helpContent,
   isLeftPanelVisible,
   onToggleLeftPanel,
-  isFullscreen,
-  onToggleFullscreen,
   currentView = 'desk',
   onViewChange,
   showHiddenColumns,
@@ -170,23 +166,6 @@ export default function Header({
         )}
         <button type="button" onClick={() => setShowHelp(true)} aria-label="Открыть справку" aria-haspopup="dialog" title="Справка" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded bg-gray-200 text-lg font-semibold text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600">?</button>
         {showHelp && <TaskHelpDialog content={helpContent} onClose={() => setShowHelp(false)} />}
-        {/* Кнопка полноэкранного режима */}
-        <button
-          onClick={onToggleFullscreen}
-          className="
-            px-3 py-2
-            bg-gray-300 hover:bg-gray-400 
-            dark:bg-gray-600 dark:hover:bg-gray-500
-            text-gray-500 dark:text-gray-400
-            rounded cursor-pointer
-            text-[10px]
-            transition-colors
-            opacity-50 hover:opacity-100
-          "
-          title={isFullscreen ? 'Выйти из полноэкранного режима' : 'Развернуть на весь экран'}
-        >
-          <span>⤢</span>
-        </button>
       </div>
     </div>
   );

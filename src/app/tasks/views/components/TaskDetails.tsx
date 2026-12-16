@@ -8,6 +8,8 @@ import { deleteTaskFromKanban } from '../../actions/deleteTaskFromKanban';
 import { getTaskStatuses } from '../../actions/getTaskStatuses';
 import { getPriorities } from '../../actions/getPriorities';
 import { getEmployees, getEmployeesByCompany } from '@/app/employees/actions/actions';
+import { getProjectExecutors } from '../../actions/getProjectExecutors';
+import { notify } from '@/lib/notifications';
 import { getTaskActions, TaskAction } from '../../actions/taskActions';
 import { getTaskChecklist, ChecklistItem } from '../../actions/taskChecklist';
 import { getTaskTypes } from '../actions/taskTypes';
@@ -159,7 +161,13 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   }, [task, formatDateForInput]);
   const [statuses, setStatuses] = useState<Array<{id: number; status: string}>>([]);
   const [priorities, setPriorities] = useState<Array<{id: number; priority: string}>>([]);
-  const [employees, setEmployees] = useState<Array<{id: number; Name: string; displayName?: string}>>([]);
+  const [employeeOptions, setEmployeeOptions] = useState<{
+    taskId: number;
+    projectId?: number;
+    list: Array<{id: number; Name: string; displayName?: string}>;
+  }>();
+  const employees = employeeOptions?.taskId === task.id && employeeOptions.projectId === task.projectId
+    ? employeeOptions.list : [];
   const [taskTypes, setTaskTypes] = useState<Array<{id: number; projectId: number; typeName: string; typeOrder: number; typeColor: string | null}>>([]);
   const [actions, setActions] = useState<TaskAction[]>([]);
   const actionsTaskId = useRef(task.id);
@@ -170,27 +178,29 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   // Загрузка справочников
   useEffect(() => {
     actionsTaskId.current = task.id;
+    let active = true;
     const loadData = async () => {
-      const [statusesData, prioritiesData, actionsData, checklistData, taskTypesData] = await Promise.all([
+      const [statusesData, prioritiesData, actionsData, checklistData, taskTypesData, employeesData] = await Promise.all([
         getTaskStatuses(task.projectId),
         getPriorities(),
         getTaskActions(task.id),
         getTaskChecklist(task.id),
-        task.projectId ? getTaskTypes(task.projectId) : Promise.resolve([])
+        task.projectId ? getTaskTypes(task.projectId) : Promise.resolve([]),
+        task.projectId ? getProjectExecutors(task.projectId)
+          : task.companyId ? getEmployeesByCompany(task.companyId) : getEmployees()
       ]);
+      if (!active) return;
       setStatuses(statusesData);
       setPriorities(prioritiesData);
       setActions(actionsData);
       setChecklist(checklistData);
       setTaskTypes(taskTypesData);
-      
-      // Загружаем сотрудников в зависимости от компании задачи
-      const employeesData = task.companyId 
-        ? await getEmployeesByCompany(task.companyId)
-        : await getEmployees();
-      setEmployees(employeesData);
+      setEmployeeOptions({ taskId: task.id, projectId: task.projectId, list: employeesData });
     };
-    loadData();
+    void loadData().catch(error => {
+      if (active) console.error('Ошибка загрузки данных задачи:', error);
+    });
+    return () => { active = false; };
   }, [task.companyId, task.projectId, task.id]); // Перезагружаем при смене компании, проекта или задачи
 
   // Изменение размера
@@ -325,7 +335,8 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
               priorityId: formData.priorityId,
               priorityName: selectedPriority?.priority || null,
               executorId: formData.executorId,
-              executorName: selectedExecutor?.displayName || selectedExecutor?.Name || null,
+              executorName: selectedExecutor?.displayName || selectedExecutor?.Name ||
+                (formData.executorId && formData.executorId === prev.executorId ? prev.executorName : null),
               typeId: formData.typeId,
               typeName: selectedTaskType?.typeName || null,
               typeColor: selectedTaskType?.typeColor || null,
@@ -356,7 +367,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
           // Панель остается открытой после сохранения
         } else {
           console.error('Error updating task:', result.error);
-          alert(result.error || 'Ошибка при сохранении');
+          notify(result.error || 'Ошибка при сохранении');
         }
       } catch (error) {
         console.error('Error updating task:', error);

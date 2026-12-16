@@ -10,10 +10,10 @@ export async function updateTaskAction(formData: FormData) {
   const rawStartDate = formData.get('startDate') as string
   const rawDedline = formData.get('dedline') as string
   const rawPriorityId = formData.get('priorityId') as string
-  const rawExecutorId = formData.get('executorId') as string
+  const rawExecutorId = formData.get('executorId')
   const rawParentId = formData.get('parentId') as string
-  const rawCompanyId = formData.get('companyId') as string
-  const rawProjectId = formData.get('projectId') as string
+  const rawCompanyId = formData.get('companyId')
+  const rawProjectId = formData.get('projectId')
   
   const taskData = {
     id: parseInt(formData.get('id') as string),
@@ -24,9 +24,9 @@ export async function updateTaskAction(formData: FormData) {
     dedline: rawDedline || undefined,
     statusId: parseInt(formData.get('statusId') as string),
     priorityId: rawPriorityId ? parseInt(rawPriorityId) : undefined,
-    executorId: rawExecutorId ? parseInt(rawExecutorId) : undefined,
-    companyId: rawCompanyId ? parseInt(rawCompanyId) : undefined,
-    projectId: rawProjectId ? parseInt(rawProjectId) : undefined
+    executorId: typeof rawExecutorId === 'string' ? Number(rawExecutorId) || null : undefined,
+    companyId: typeof rawCompanyId === 'string' ? Number(rawCompanyId) || null : undefined,
+    projectId: typeof rawProjectId === 'string' ? Number(rawProjectId) || null : undefined
   }
 
   await updateTask(taskData)

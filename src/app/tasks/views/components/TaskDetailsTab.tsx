@@ -246,6 +246,11 @@ export default function TaskDetailsTab({
                 className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
               >
                 <option value="0">Не назначен</option>
+                {Boolean(formData.executorId) && !employees.some(employee => employee.id === formData.executorId) && (
+                  <option value={formData.executorId} disabled>
+                    {formData.executorId === task.executorId ? task.executorName || 'Текущий исполнитель' : 'Исполнитель недоступен'}
+                  </option>
+                )}
                 {employees.map(employee => (
                   <option key={employee.id} value={employee.id}>{employee.displayName || employee.Name}</option>
                 ))}

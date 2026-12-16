@@ -6,6 +6,7 @@ import sql from 'mssql';
 import { logTaskHistory } from './taskHistory';
 import { query } from '@/db/connect';
 import { notifyTaskStatusChange } from '../taskEmail';
+import { projectExecutorCondition, unavailableExecutorMessage } from '../projectExecutors';
 
 interface UpdateTaskFromKanbanInput {
   id: number;
@@ -109,7 +110,11 @@ export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Pro
           dtu = GETDATE()
         OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
         WHERE id = @id
+          AND (executorId = @executorId OR ${projectExecutorCondition('Task.projectId')})
       `);
+    if (!updated.recordset[0]) {
+      return { success: false, error: oldTaskData ? unavailableExecutorMessage : 'Задача не найдена' };
+    }
     notifyTaskStatusChange(data.id, actorId, updated.recordset[0]);
 
     // Получаем новые значения с именами для истории

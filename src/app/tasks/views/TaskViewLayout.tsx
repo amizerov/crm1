@@ -97,7 +97,6 @@ export default function TaskViewLayout({
   const [expandedKanban, setExpandedKanban] = useState<{ companyId: number; tasks: Task[] } | null>(null);
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [isLeftPanelVisible, setIsLeftPanelVisible] = useState<boolean>(true);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(true); // ✅ Полный экран по умолчанию
 
   const visibleStatuses = useMemo(() => currentStatuses.filter(
     ({ status }) => !hiddenKanbanStatuses.some(hiddenStatus => hiddenStatus === status)
@@ -307,11 +306,6 @@ export default function TaskViewLayout({
     });
   };
 
-  const toggleFullscreen = () => {
-    const newFullscreen = !isFullscreen;
-    setIsFullscreen(newFullscreen);
-  };
-
   const handleTaskClick = (task: Task) => {
     setSelectedTask(task);
   };
@@ -398,27 +392,12 @@ export default function TaskViewLayout({
   };
 
   return (
-    <div 
-      className="flex flex-col bg-gray-50 dark:bg-gray-900"
-      style={{
-        height: isFullscreen ? '100vh' : 'calc(100vh - 180px)', // Учитываем header (~60px) + footer (~60px) + main padding (~60px)
-        position: isFullscreen ? 'fixed' : 'relative',
-        top: isFullscreen ? 0 : 'auto',
-        left: isFullscreen ? 0 : 'auto',
-        right: isFullscreen ? 0 : 'auto',
-        zIndex: isFullscreen ? 9999 : 'auto',
-        width: '100%',
-        overflow: 'hidden',
-        maxHeight: isFullscreen ? '100vh' : 'calc(100vh - 180px)'
-      }}
-    >
+    <div className="fixed inset-0 z-[9999] flex flex-col overflow-hidden bg-gray-50 dark:bg-gray-900">
       {/* Header - НЕ перерисовывается при смене вида */}
       <Header 
         helpContent={helpContent}
         isLeftPanelVisible={isLeftPanelVisible}
         onToggleLeftPanel={toggleLeftPanel}
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={toggleFullscreen}
         currentView={currentView}
         onViewChange={handleViewChange}
         showHiddenColumns={showHiddenColumns}

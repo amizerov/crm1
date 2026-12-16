@@ -5,6 +5,7 @@ import Link from 'next/link';
 import WindowsWindow from '@/components/WindowsWindow';
 import { Employee } from '@/app/employees/actions/actions';
 import EditTaskEmployeeSelector from '../../components/EditTaskEmployeeSelector';
+import { notify } from '@/lib/notifications';
 
 interface Task {
   id: number;
@@ -15,6 +16,7 @@ interface Task {
   startDate?: string;
   dedline?: string;
   executorId?: number;
+  executorName?: string;
   userId?: number; // Создатель задачи (ID пользователя)
   parentId?: number;
   companyId?: number;
@@ -75,6 +77,7 @@ export default function TaskProperty({
 }: TaskPropertyProps) {
   
   const [isExpanded, setIsExpanded] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState(task.projectId || undefined);
   
   // Форматируем дату для input date
   const formatDateForInput = (dateString: string) => {
@@ -85,7 +88,7 @@ export default function TaskProperty({
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    onSubmit(formData);
+    void onSubmit(formData).catch(error => notify(error instanceof Error ? error.message : 'Ошибка при сохранении'));
   };
 
   const toggleExpanded = () => {
@@ -270,7 +273,8 @@ export default function TaskProperty({
                 </label>
                 <select 
                   name="projectId" 
-                  defaultValue={task.projectId || ''}
+                  value={selectedProjectId || ''}
+                  onChange={event => setSelectedProjectId(Number(event.target.value) || undefined)}
                   disabled={!task.companyId || projects.length === 0}
                   style={{ 
                     width: '100%', 
@@ -310,7 +314,12 @@ export default function TaskProperty({
             {/* Исполнитель и Создатель в одной строке */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
               <EditTaskEmployeeSelector
-                task={task}
+                key={selectedProjectId ?? 'no-project'}
+                task={{
+                  ...task,
+                  projectId: selectedProjectId,
+                  executorId: selectedProjectId === (task.projectId || undefined) ? task.executorId : undefined,
+                }}
                 currentUserId={currentUserId}
                 initialEmployees={employees}
               />
