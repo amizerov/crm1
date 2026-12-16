@@ -2,7 +2,8 @@
 
 import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState } from 'react';
-import { uploadTaskDocument, deleteTaskDocument } from '../../actions/taskDocuments';
+import { deleteTaskDocument } from '../../actions/taskDocuments';
+import { uploadTaskFile } from '../../components/uploadTaskFile';
 import WindowsWindow from '@/components/WindowsWindow';
 
 interface TaskDocumentsProps {
@@ -36,11 +37,8 @@ export default function TaskDocuments({ taskId, documents }: TaskDocumentsProps)
     if (!file) return;
     
     setUploading(true);
-    const formData = new FormData();
-    formData.append('file', file);
-
     try {
-      const result = await uploadTaskDocument(taskId, formData);
+      const result = await uploadTaskFile(taskId, file);
       if (result.success) {
         // Документ загружен, страница обновится автоматически через revalidatePath
       } else {
@@ -226,7 +224,7 @@ export default function TaskDocuments({ taskId, documents }: TaskDocumentsProps)
                 </span>
                 <div style={{ flex: 1 }}>
                   <a
-                    href={document.filePath}
+                    href={`/api/files/task/${document.id}?download=1`}
                     target="_blank"
                     rel="noopener noreferrer"
                     style={{

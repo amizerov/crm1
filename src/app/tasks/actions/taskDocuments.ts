@@ -1,176 +1,81 @@
 'use server';
-import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
-import { writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
-import { query } from '@/db/connect';
+import { randomUUID } from 'node:crypto';
+import { realpath, unlink } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { revalidatePath } from 'next/cache';
-import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
+import { query } from '@/db/connect';
 import { logTaskHistory } from './taskHistory';
+import { saveTaskDocumentChunk, taskDocumentAccess } from '../taskDocumentUpload';
+import { taskDocumentChunkSize, taskDocumentSizeLimit } from '../taskDocumentLimits';
 
 export async function uploadTaskDocument(taskId: number, formData: FormData) {
-  await requireApprovedUser();
+  const userId = await requireApprovedUser();
+  const file = formData.get('file');
+  if (!(file instanceof File) || file.size === 0) return { success: false, message: 'Выберите непустой файл' };
+
+  const isChunk = formData.get('isChunk') === 'true';
+  const originalName = isChunk ? formData.get('originalName') : file.name;
+  if (typeof originalName !== 'string' || !originalName.trim() || originalName.length > 255 || /[/\\\x00-\x1f]/.test(originalName)) {
+    return { success: false, message: 'Некорректное имя файла' };
+  }
+  if (file.size > taskDocumentSizeLimit) return { success: false, message: 'Максимальный размер файла — 10 МБ' };
+
+  const uploadedId = formData.get('fileId');
+  const chunkIndex = Number(formData.get('chunkIndex') ?? NaN);
+  const totalChunks = Number(formData.get('totalChunks') ?? NaN);
+  if (isChunk && (typeof uploadedId !== 'string' || !/^[\w-]{1,80}$/.test(uploadedId) ||
+      !Number.isInteger(totalChunks) || totalChunks < 2 || totalChunks > Math.ceil(taskDocumentSizeLimit / taskDocumentChunkSize) ||
+      !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks ||
+      file.size > taskDocumentChunkSize || (chunkIndex < totalChunks - 1 && file.size !== taskDocumentChunkSize))) {
+    return { success: false, message: 'Некорректная часть файла' };
+  }
+
   try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser) {
-      throw new Error('Пользователь не авторизован');
+    const uploadId = isChunk ? uploadedId : randomUUID();
+    const params = {
+      taskId, userId, originalName, filePath: `/db/task/${uploadId}`,
+      fileContent: Buffer.from(await file.arrayBuffer()),
+      mimeType: (file.type || 'application/octet-stream').slice(0, 100),
+    };
+    const [result] = isChunk
+      ? await query(saveTaskDocumentChunk, {
+        ...params, uploadId, chunkIndex, totalChunks, maxSize: taskDocumentSizeLimit,
+      })
+      : await query(`
+        INSERT INTO dbo.TaskDocuments (taskId, fileName, originalName, filePath, fileSize, mimeType, uploadedBy, fileContent)
+        OUTPUT N'saved' AS state, INSERTED.id
+        SELECT @taskId, @originalName, @originalName, @filePath, DATALENGTH(@fileContent), @mimeType, @userId, @fileContent
+        WHERE EXISTS (${taskDocumentAccess})
+      `, params);
+
+    if (!result || result.state === 'rejected') {
+      return { success: false, message: isChunk ? 'Загрузка прервана. Загрузите файл заново' : 'Задача недоступна' };
     }
-
-    const file = formData.get('file') as File;
-    if (!file) {
-      throw new Error('Файл не выбран');
-    }
-
-    const isChunk = formData.get('isChunk') === 'true';
-    const chunkIndex = formData.get('chunkIndex');
-    const totalChunks = formData.get('totalChunks');
-    const originalName = formData.get('originalName') as string;
-    const fileId = formData.get('fileId') as string;
-
-    // Получаем projectId для задачи
-    const taskInfo = await query(`
-      SELECT projectId FROM Task WHERE id = @taskId
-    `, { taskId });
-
-    if (!taskInfo || taskInfo.length === 0) {
-      throw new Error('Задача не найдена');
-    }
-
-    const projectId = taskInfo[0].projectId;
-    if (!projectId) {
-      throw new Error('Задача не связана с проектом');
-    }
-
-    // Создаем папку media/p{projectId}/t{taskId} если её нет
-    const uploadsDir = join(process.cwd(), 'public', 'media', `p${projectId}`, `t${taskId}`);
-    await mkdir(uploadsDir, { recursive: true });
-
-    // Используем оригинальное имя файла без изменений
-    const fileName = originalName || file.name;
-    
-    if (isChunk) {
-      // Обработка чанков
-      const tempDir = join(uploadsDir, 'temp');
-      await mkdir(tempDir, { recursive: true });
-      
-      // Для чанков добавляем fileId только для временных файлов
-      const tempFileName = `${fileId}_${fileName}`;
-      const chunkPath = join(tempDir, `${tempFileName}.part${chunkIndex}`);
-      const bytes = await file.arrayBuffer();
-      const buffer = Buffer.from(bytes);
-      await writeFile(chunkPath, buffer);
-
-      // Если это последний чанк - собираем файл
-      const currentChunk = parseInt(chunkIndex as string);
-      const total = parseInt(totalChunks as string);
-      
-      if (currentChunk === total - 1) {
-        // Собираем все чанки
-        const chunks: Buffer[] = [];
-        let totalSize = 0;
-        
-        for (let i = 0; i < total; i++) {
-          const partPath = join(tempDir, `${tempFileName}.part${i}`);
-          const fs = require('fs');
-          const partBuffer = fs.readFileSync(partPath);
-          chunks.push(partBuffer);
-          totalSize += partBuffer.length;
-          
-          // Удаляем временный чанк
-          fs.unlinkSync(partPath);
-        }
-        
-        // Объединяем чанки и сохраняем с оригинальным именем
-        const finalBuffer = Buffer.concat(chunks);
-        const filePath = join(uploadsDir, fileName);
-        await writeFile(filePath, finalBuffer);
-        
-        // Сохраняем информацию о файле в БД
-        await query(`
-          INSERT INTO TaskDocuments 
-          (taskId, fileName, originalName, filePath, fileSize, mimeType, uploadedBy)
-          VALUES (@taskId, @fileName, @originalName, @filePath, @fileSize, @mimeType, @uploadedBy)
-        `, {
-          taskId,
-          fileName,
-          originalName: fileName,
-          filePath: `/media/p${projectId}/t${taskId}/${fileName}`,
-          fileSize: totalSize,
-          mimeType: file.type || 'application/octet-stream',
-          uploadedBy: currentUser.id
-        });
-        
-        // Логируем в историю
-        await logTaskHistory(taskId, {
-          actionType: 'document_added',
-          newValue: fileName
-        });
-        
-        revalidatePath(`/tasks/edit/${taskId}`);
-        return { success: true, message: 'Документ успешно загружен' };
-      }
-      
-      // Промежуточный чанк загружен успешно
-      return { success: true, message: `Чанк ${currentChunk + 1}/${total} загружен` };
-      
-    } else {
-      // Обычная загрузка для маленьких файлов
-      const filePath = join(uploadsDir, fileName);
-      const bytes = await file.arrayBuffer();
-      const buffer = Buffer.from(bytes);
-      await writeFile(filePath, buffer);
-
-      // Сохраняем информацию о файле в БД
-      await query(`
-        INSERT INTO TaskDocuments 
-        (taskId, fileName, originalName, filePath, fileSize, mimeType, uploadedBy)
-        VALUES (@taskId, @fileName, @originalName, @filePath, @fileSize, @mimeType, @uploadedBy)
-      `, {
-        taskId,
-        fileName,
-        originalName: fileName,
-        filePath: `/media/p${projectId}/t${taskId}/${fileName}`,
-        fileSize: file.size,
-        mimeType: file.type || 'application/octet-stream',
-        uploadedBy: currentUser.id
-      });
-
-      // Логируем в историю
-      await logTaskHistory(taskId, {
-        actionType: 'document_added',
-        newValue: fileName
-      });
-
+    if (result.state === 'pending') return { success: true, message: 'Часть файла загружена' };
+    if (result.state === 'saved') {
+      await logTaskHistory(taskId, { actionType: 'document_added', newValue: originalName });
       revalidatePath(`/tasks/edit/${taskId}`);
-      return { success: true, message: 'Документ успешно загружен' };
     }
-
-  } catch (error: any) {
+    return { success: true, message: 'Документ успешно загружен' };
+  } catch (error) {
     console.error('Ошибка загрузки документа:', error);
-    return { success: false, message: error.message || 'Ошибка загрузки документа' };
+    return { success: false, message: 'Ошибка загрузки документа' };
   }
 }
 
 export async function getTaskDocuments(taskId: number) {
-  await requireApprovedUser();
+  const userId = await requireApprovedUser();
   try {
-    const result = await query(`
-      SELECT 
-        td.id,
-        td.fileName,
-        td.originalName,
-        td.filePath,
-        td.fileSize,
-        td.mimeType,
-        td.dtc,
-        u.nicName as uploadedByName
-      FROM TaskDocuments td
+    return await query(`
+      SELECT td.id, td.fileName, td.originalName, td.filePath, td.fileSize, td.mimeType, td.dtc,
+        u.nicName AS uploadedByName
+      FROM dbo.TaskDocuments td
       LEFT JOIN [Users] u ON td.uploadedBy = u.id
-      WHERE td.taskId = @taskId
+      WHERE td.taskId = @taskId AND EXISTS (${taskDocumentAccess})
       ORDER BY td.dtc DESC
-    `, { taskId });
-
-    return result || [];
+    `, { taskId, userId });
   } catch (error) {
     console.error('Ошибка получения документов:', error);
     return [];
@@ -178,51 +83,36 @@ export async function getTaskDocuments(taskId: number) {
 }
 
 export async function deleteTaskDocument(documentId: number, taskId: number) {
-  await requireApprovedUser();
+  const userId = await requireApprovedUser();
   try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser) {
-      throw new Error('Пользователь не авторизован');
-    }
-
-    // Получаем информацию о файле
-    const fileInfo = await query(
-      'SELECT filePath, originalName FROM TaskDocuments WHERE id = @id',
-      { id: documentId }
-    );
-
-    const originalName = fileInfo && fileInfo.length > 0 ? fileInfo[0].originalName : null;
-
-    if (fileInfo && fileInfo.length > 0) {
-      // Удаляем файл с диска
-      const fs = require('fs').promises;
-      const fullPath = join(process.cwd(), 'public', fileInfo[0].filePath);
-      try {
-        await fs.unlink(fullPath);
-      } catch (err) {
-        console.warn('Файл уже удален или не найден:', fullPath);
-      }
-    }
-
-    // Удаляем запись из БД
-    await query(
-      'DELETE FROM TaskDocuments WHERE id = @id',
-      { id: documentId }
-    );
-
-    // Логируем в историю
-    if (originalName) {
-      await logTaskHistory(taskId, {
-        actionType: 'document_deleted',
-        oldValue: originalName
+    const [file] = await query(`
+      DELETE FROM dbo.TaskDocuments
+      OUTPUT DELETED.originalName, DELETED.filePath,
+        CASE WHEN DELETED.fileContent IS NULL THEN 0 ELSE 1 END AS storedInDatabase
+      WHERE id = @documentId AND taskId = @taskId AND EXISTS (${taskDocumentAccess})
+    `, { documentId, taskId, userId });
+    if (!file) return { success: false, message: 'Документ недоступен' };
+    if (!file.storedInDatabase) {
+      await unlinkLegacyTaskFile(file.filePath).catch(error => {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('Ошибка удаления файла с диска:', error);
       });
     }
-
+    await logTaskHistory(taskId, { actionType: 'document_deleted', oldValue: file.originalName });
     revalidatePath(`/tasks/edit/${taskId}`);
     return { success: true, message: 'Документ удален' };
-
-  } catch (error: any) {
+  } catch (error) {
     console.error('Ошибка удаления документа:', error);
-    return { success: false, message: error.message || 'Ошибка удаления документа' };
+    return { success: false, message: 'Ошибка удаления документа' };
   }
+}
+
+async function unlinkLegacyTaskFile(filePath: string) {
+  if (!/^\/media\/p\d+\/t\d+\/[^/\\]+$/.test(filePath)) return;
+  const publicDir = resolve(process.cwd(), 'public');
+  const [mediaDir, file] = await Promise.all([
+    realpath(resolve(publicDir, 'media')),
+    realpath(resolve(publicDir, `.${filePath}`)),
+  ]);
+  const name = relative(mediaDir, file);
+  if (name && name !== '..' && !name.startsWith(`..${sep}`) && !isAbsolute(name)) await unlink(file);
 }

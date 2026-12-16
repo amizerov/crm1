@@ -177,6 +177,8 @@ test('direct task file action calls fail before any database or filesystem acces
     '@/app/(auth)/actions/login': {},
     'next/cache': {},
     './taskHistory': {},
+    '../taskDocumentUpload': {},
+    '../taskDocumentLimits': {},
   });
   for (const action of [() => actions.getTaskDocuments(1), () => actions.uploadTaskDocument(1, new FormData()), () => actions.deleteTaskDocument(1, 1)]) {
     await assert.rejects(action, /Доступ закрыт/);

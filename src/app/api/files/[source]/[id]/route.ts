@@ -58,7 +58,8 @@ export async function GET(request: Request, context: Context) {
     }
 
     const documentQuery = source === 'task'
-      ? 'SELECT d.filePath, d.originalName, t.projectId FROM TaskDocuments d INNER JOIN Task t ON t.id = d.taskId WHERE d.id = @id'
+      ? `SELECT d.id, d.filePath, d.originalName, t.projectId, DATALENGTH(d.fileContent) AS contentSize
+         FROM TaskDocuments d INNER JOIN Task t ON t.id = d.taskId WHERE d.id = @id`
       : `SELECT d.id, d.filePath, d.originalName, d.project_id AS projectId, DATALENGTH(d.fileContent) AS contentSize
          FROM ProjectDocuments d WHERE ${byToken ? 'd.filePath = @filePath' : 'd.id = @id'}`;
     const files = await query(documentQuery, byToken ? { filePath: `${projectDocumentUrlPrefix}${id}` } : { id: Number(id) });
@@ -73,10 +74,14 @@ export async function GET(request: Request, context: Context) {
     )`, { projectId: file.projectId, userId: session.userId });
     if (!access.length) return new Response(null, { status: 404, headers: privateHeaders });
 
-    if (source === 'project' && file.contentSize != null) {
+    if (file.contentSize != null) {
       const headers = fileHeaders(request, file.originalName || 'file', file.contentSize);
       if (request.method === 'HEAD') return new Response(null, { headers });
-      const [stored] = await query('SELECT fileContent FROM ProjectDocuments WHERE id = @id AND project_id = @projectId', {
+      const contentQuery = source === 'task'
+        ? `SELECT d.fileContent FROM TaskDocuments d
+           JOIN Task t ON t.id = d.taskId WHERE d.id = @id AND t.projectId = @projectId`
+        : 'SELECT fileContent FROM ProjectDocuments WHERE id = @id AND project_id = @projectId';
+      const [stored] = await query(contentQuery, {
         id: file.id,
         projectId: file.projectId,
       });
@@ -84,10 +89,13 @@ export async function GET(request: Request, context: Context) {
       return new Response(new Uint8Array(stored.fileContent), { headers });
     }
 
-    if (typeof file.filePath !== 'string' || !file.filePath.startsWith('/media/') || /[\\\0]/.test(file.filePath)) {
+    if (typeof file.filePath !== 'string' || /[\\\0]/.test(file.filePath)) {
       return new Response(null, { status: 404, headers: privateHeaders });
     }
-    const root = path.resolve(process.cwd(), 'public', 'media');
+    const storage = file.filePath.startsWith('/media/') ? 'media'
+      : source === 'task' && /^\/uploads\/tasks\/[^/]+$/.test(file.filePath) ? 'uploads/tasks' : null;
+    if (!storage) return new Response(null, { status: 404, headers: privateHeaders });
+    const root = path.resolve(process.cwd(), 'public', storage);
     const requestedPath = path.resolve(process.cwd(), 'public', `.${file.filePath}`);
     if (!isInside(root, requestedPath)) return new Response(null, { status: 404, headers: privateHeaders });
     const [resolvedRoot, resolvedFile] = await Promise.all([realpath(root), realpath(requestedPath)]);

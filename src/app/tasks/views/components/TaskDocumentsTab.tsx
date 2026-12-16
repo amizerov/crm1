@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { uploadTaskDocument, deleteTaskDocument, getTaskDocuments } from '../../actions/taskDocuments';
+import { deleteTaskDocument, getTaskDocuments } from '../../actions/taskDocuments';
+import { uploadTaskFile } from '../../components/uploadTaskFile';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
 interface TaskDocumentsTabProps {
@@ -36,7 +37,6 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
   const [uploadedBytes, setUploadedBytes] = useState(0);
   const [totalBytes, setTotalBytes] = useState(0);
   const [uploadSpeed, setUploadSpeed] = useState(0);
-  const [uploadStartTime, setUploadStartTime] = useState(0);
 
   // Загружаем документы
   useEffect(() => {
@@ -89,99 +89,32 @@ export default function TaskDocumentsTab({ taskId, onCountChange }: TaskDocument
   };
 
   const handleFileUpload = async (file: File) => {
-    if (!file) return;
-    
-    // Создаем новый AbortController для этой загрузки
-    abortControllerRef.current = new AbortController();
-    
+    if (abortControllerRef.current) return;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setUploading(true);
     setUploadProgress(0);
     setUploadedBytes(0);
     setTotalBytes(file.size);
     setUploadSpeed(0);
     const startTime = Date.now();
-    setUploadStartTime(startTime);
 
     try {
-      // Для файлов меньше 900KB загружаем напрямую
-      if (file.size <= 900 * 1024) {
-        const formData = new FormData();
-        formData.append('file', file);
-        
-        const result = await uploadTaskDocument(taskId, formData);
-        if (result.success) {
-          setUploadProgress(100);
-          setUploadedBytes(file.size);
-          await loadDocuments();
-        } else {
-          alert(result.message);
-        }
-      } else {
-        // Для больших файлов разбиваем на чанки по 900KB
-        const chunkSize = 900 * 1024; // 900KB чанки
-        const chunks = Math.ceil(file.size / chunkSize);
-        
-        // Генерируем уникальный ID для этого файла (используется для всех чанков)
-        const fileId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
-        
-        for (let i = 0; i < chunks; i++) {
-          // Проверяем, не была ли отменена загрузка
-          if (abortControllerRef.current?.signal.aborted) {
-            console.log('Загрузка отменена пользователем');
-            return;
-          }
-          
-          const start = i * chunkSize;
-          const end = Math.min(start + chunkSize, file.size);
-          const chunk = file.slice(start, end);
-          
-          // Создаём временный файл из чанка
-          const chunkFile = new File(
-            [chunk], 
-            i === chunks - 1 ? file.name : `${file.name}.part${i}`,
-            { type: file.type }
-          );
-          
-          const formData = new FormData();
-          formData.append('file', chunkFile);
-          formData.append('isChunk', 'true');
-          formData.append('chunkIndex', i.toString());
-          formData.append('totalChunks', chunks.toString());
-          formData.append('originalName', file.name);
-          formData.append('fileId', fileId);
-          
-          const result = await uploadTaskDocument(taskId, formData);
-          
-          if (!result.success) {
-            alert(`Ошибка загрузки чанка ${i + 1}: ${result.message}`);
-            return;
-          }
-          
-          // Обновляем прогресс
-          const uploaded = end;
-          const progress = Math.round((uploaded / file.size) * 100);
-          const elapsedTime = (Date.now() - startTime) / 1000; // в секундах
-          const speed = uploaded / elapsedTime; // байт/сек
-          
-          setUploadedBytes(uploaded);
-          setUploadProgress(progress);
-          setUploadSpeed(speed);
-        }
-        
-        await loadDocuments();
-      }
+      const result = await uploadTaskFile(taskId, file, controller.signal, uploaded => {
+        setUploadedBytes(uploaded);
+        setUploadProgress(Math.round((uploaded / file.size) * 100));
+        setUploadSpeed((uploaded * 1000) / Math.max(1, Date.now() - startTime));
+      });
+      if (result.success) await loadDocuments();
+      else alert(result.message);
     } catch (error) {
-      console.error('Ошибка загрузки:', error);
-      alert('Ошибка загрузки документа');
+      if (!controller.signal.aborted) {
+        console.error('Ошибка загрузки:', error);
+        alert('Ошибка загрузки документа');
+      }
     } finally {
-      setUploading(false);
-      // Сбрасываем прогресс через небольшую задержку
-      setTimeout(() => {
-        setUploadProgress(0);
-        setUploadedBytes(0);
-        setTotalBytes(0);
-        setUploadSpeed(0);
-      }, 2000);
+      if (abortControllerRef.current === controller) cancelUpload();
     }
   };
 

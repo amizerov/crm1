@@ -25,7 +25,9 @@ function fixture(options = {}) {
     '@/db/connect': { query: async (sql, params) => {
       calls.push({ sql, params });
       if (sql.includes('FROM Project p')) return options.denied ? [] : [{ id: 3 }];
-      if (sql.startsWith('SELECT fileContent')) return [{ fileContent: options.content }];
+      if (sql.startsWith('SELECT fileContent') || sql.startsWith('SELECT d.fileContent')) {
+        return [{ fileContent: options.content }];
+      }
       if (options.content) return [{ id: 5, projectId: 3, originalName: 'file.pdf', contentSize: options.content.length }];
       return options.noRecord ? [] : [{ filePath: options.filePath || '/media/p3/t22/Регионы.xml', originalName: options.name || 'Регионы.xml', projectId: 3 }];
     } },
@@ -156,4 +158,17 @@ test('database attachments use the protected download route and never read disk'
   assert.equal((await denied.request('project', token)).status, 404);
   assert.equal(denied.calls.length, 2);
   assert.equal(denied.reads, 0);
+});
+
+test('task files are served from SQL on a server with no local copy', async () => {
+  const content = Buffer.from([255, 0, 3]);
+  const file = fixture({ content, available: false });
+  const response = await file.request('task', '1036', true);
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), content);
+  assert.match(file.calls[2].sql, /FROM TaskDocuments d/);
+  assert.equal(file.reads, 0);
+
+  const oldFile = fixture({ filePath: '/uploads/tasks/old.pdf', name: 'old.pdf' });
+  assert.equal(await (await oldFile.request()).text(), 'hello');
 });

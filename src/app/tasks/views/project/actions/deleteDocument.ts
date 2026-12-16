@@ -42,7 +42,7 @@ export async function deleteProjectDocument(
       documentInfo = queryResult && queryResult.length > 0 ? queryResult[0] : null;
     } else {
       const result = await query(`
-        SELECT filePath, uploadedBy as uploaded_by
+        SELECT filePath, uploadedBy as uploaded_by, CASE WHEN fileContent IS NULL THEN 0 ELSE 1 END AS storedInDatabase
         FROM TaskDocuments
         WHERE id = @documentId
       `, { documentId });
