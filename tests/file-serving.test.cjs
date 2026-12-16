@@ -5,16 +5,28 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const ts = require('typescript');
 
+function load(file, dependencies = {}) {
+  const compiled = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+  }).outputText;
+  const exports = {};
+  new Function('require', 'exports', compiled)(name => dependencies[name] || require(name), exports);
+  return exports;
+}
+
 function fixture(options = {}) {
   const calls = [];
   let available = options.available !== false;
   let reads = 0;
   let closes = 0;
   const dependencies = {
+    '@/app/tasks/views/project/documentPath': load('src/app/tasks/views/project/documentPath.ts'),
     '@/lib/session': { getSession: async () => ({ isLoggedIn: options.signedIn !== false, userId: 7 }) },
     '@/db/connect': { query: async (sql, params) => {
       calls.push({ sql, params });
       if (sql.includes('FROM Project p')) return options.denied ? [] : [{ id: 3 }];
+      if (sql.startsWith('SELECT fileContent')) return [{ fileContent: options.content }];
+      if (options.content) return [{ id: 5, projectId: 3, originalName: 'file.pdf', contentSize: options.content.length }];
       return options.noRecord ? [] : [{ filePath: options.filePath || '/media/p3/t22/Регионы.xml', originalName: options.name || 'Регионы.xml', projectId: 3 }];
     } },
     'fs/promises': {
@@ -31,15 +43,11 @@ function fixture(options = {}) {
       }),
     },
   };
-  const compiled = ts.transpileModule(fs.readFileSync('src/app/api/files/[source]/[id]/route.ts', 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true },
-  }).outputText;
-  const mod = { exports: {} };
-  new Function('require', 'exports', compiled)(name => dependencies[name] || require(name), mod.exports);
+  const route = load('src/app/api/files/[source]/[id]/route.ts', dependencies);
   return {
     calls, get reads() { return reads; }, get closes() { return closes; },
     available: value => { available = value; },
-    request: (source = 'task', id = '12', download = false, method = 'GET') => mod.exports[method](
+    request: (source = 'task', id = '12', download = false, method = 'GET') => route[method](
       new Request(`https://crm.test/api/files/${source}/${id}${download ? '?download=1' : ''}`, { method }),
       { params: Promise.resolve({ source, id }) },
     ),
@@ -124,4 +132,28 @@ test('HEAD returns file headers without starting a stream and closes the handle'
   assert.equal(await response.text(), '');
   assert.equal(response.headers.get('Content-Length'), '5');
   assert.equal(f.closes, 1);
+});
+
+test('database attachments use the protected download route and never read disk', async () => {
+  const token = '44444444-4444-4444-8444-444444444444';
+  const content = Buffer.from([0, 1, 128, 255]);
+  const file = fixture({ content });
+  const response = await file.request('project', token, true);
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), content);
+  assert.equal(response.headers.get('Content-Length'), '4');
+  assert.match(response.headers.get('Content-Disposition'), /^attachment;/);
+  assert.deepEqual(file.calls[0].params, { filePath: `/api/files/project/${token}` });
+  assert.deepEqual(file.calls[2].params, { id: 5, projectId: 3 });
+  assert.equal(file.reads, 0);
+
+  const head = fixture({ content });
+  assert.equal((await head.request('project', '5', false, 'HEAD')).headers.get('Content-Length'), '4');
+  assert.equal(head.calls.length, 2);
+  assert.equal(head.reads, 0);
+
+  const denied = fixture({ content, denied: true });
+  assert.equal((await denied.request('project', token)).status, 404);
+  assert.equal(denied.calls.length, 2);
+  assert.equal(denied.reads, 0);
 });

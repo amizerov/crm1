@@ -120,6 +120,8 @@ export async function query(queryText: string, params: any = {}): Promise<any[]>
         } else {
           request.input(key, sql.NVarChar, value);
         }
+      } else if (Buffer.isBuffer(value)) {
+        request.input(key, sql.VarBinary(sql.MAX), value);
       } else if (value instanceof Date) {
         request.input(key, sql.DateTime, value);
       } else {
@@ -134,7 +136,9 @@ export async function query(queryText: string, params: any = {}): Promise<any[]>
   } catch (error: any) {
     console.error('Ошибка выполнения запроса:', error?.message || error);
     console.error('Запрос:', queryText);
-    console.error('Параметры:', params);
+    console.error('Параметры:', Object.fromEntries(
+      Object.entries(params).map(([key, value]) => [key, Buffer.isBuffer(value) ? `[Buffer: ${value.length} bytes]` : value])
+    ));
     throw error;
   }
   // НЕ закрываем соединение - оно переиспользуется

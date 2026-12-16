@@ -3,7 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { unlink } from 'fs/promises';
 import { existsSync } from 'fs';
-import { resolve } from 'path';
+import { isAbsolute, relative, resolve, sep } from 'path';
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { notifyProjectMessagesChanged } from '@/lib/projectMessageEvents';
@@ -11,6 +11,7 @@ import { after } from 'next/server';
 import { sendEmail } from '@/lib/email';
 import { hasUserAccess } from '@/lib/userApproval';
 import { projectAccessCondition } from '../projectAccess';
+import { buildMessageDescription, parseMessageDescription } from '../messageContent';
 
 export interface ProjectMessage {
   id: number;
@@ -34,13 +35,6 @@ interface ProjectMessageRecord {
   description: string;
 }
 
-interface DiscussionAttachment {
-  name: string;
-  path: string;
-}
-
-const ATTACHMENT_PREFIX = '__PROJECT_ATTACHMENT__';
-
 // Получение сообщений чата проекта
 export async function getProjectMessages(projectId: number): Promise<ProjectMessage[]> {
   await requireApprovedUser();
@@ -59,12 +53,12 @@ export async function getProjectMessages(projectId: number): Promise<ProjectMess
         pa.description,
         pa.dtc,
         pa.dtu,
-        ISNULL(u.nicName, u.fullName) as user_name
+        COALESCE(NULLIF(u.nicName, ''), NULLIF(u.fullName, ''), u.login) AS user_name
       FROM ProjectActions pa
       JOIN Project p ON p.id = pa.project_id
       LEFT JOIN [Users] u ON pa.user_id = u.id
       WHERE pa.project_id = @projectId AND ${projectAccessCondition('@userId')}
-      ORDER BY pa.dtc ASC
+      ORDER BY pa.dtc ASC, pa.id ASC
     `, {
       projectId,
       userId: currentUser.id
@@ -79,7 +73,7 @@ export async function getProjectMessages(projectId: number): Promise<ProjectMess
 }
 
 // Добавление сообщения в чат проекта
-export async function addProjectMessage(projectId: number, message: string): Promise<void> {
+export async function addProjectMessage(projectId: number, message: string, replyTo?: number): Promise<void> {
   await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
@@ -95,19 +89,26 @@ export async function addProjectMessage(projectId: number, message: string): Pro
       throw new Error('Некорректный проект');
     }
 
-    const description = message.trim();
+    const parsed = parseMessageDescription(message);
+    if (!parsed.text && !parsed.attachments.length) throw new Error('Сообщение не может быть пустым');
+    if (replyTo !== undefined && (!Number.isInteger(replyTo) || replyTo < 1 || replyTo > 2147483647)) {
+      throw new Error('Некорректное сообщение для ответа');
+    }
+    const description = buildMessageDescription(parsed.text, parsed.attachments, replyTo);
     const [savedMessage] = await query(`
       INSERT INTO ProjectActions (project_id, user_id, description, dtc)
       OUTPUT INSERTED.id
       SELECT p.id, @userId, @message, GETDATE()
       FROM Project p
       WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
+        AND (@replyTo IS NULL OR EXISTS (SELECT 1 FROM ProjectActions pa WHERE pa.project_id = p.id AND pa.id = @replyTo))
     `, {
       projectId,
       userId: currentUser.id,
-      message: description
+      message: description,
+      replyTo: replyTo ?? null,
     });
-    if (!savedMessage) throw new Error('Проект недоступен');
+    if (!savedMessage) throw new Error(replyTo ? 'Проект или сообщение для ответа недоступны' : 'Проект недоступен');
 
     notifyProjectMessagesChanged(projectId);
     const author = currentUser.nicName || currentUser.fullName || currentUser.login;
@@ -178,7 +179,7 @@ export async function updateProjectMessageText(
     }
 
     const parsedMessage = parseMessageDescription(messageRecord.description);
-    const nextText = text.trim();
+    const nextText = parseMessageDescription(text).text;
 
     if (!nextText && parsedMessage.attachments.length === 0) {
       return { success: false, message: 'Сообщение не может быть пустым' };
@@ -190,7 +191,7 @@ export async function updateProjectMessageText(
       WHERE id = @messageId
     `, {
       messageId,
-      description: buildMessageDescription(nextText, parsedMessage.attachments),
+      description: buildMessageDescription(nextText, parsedMessage.attachments, parsedMessage.replyTo),
     });
     notifyProjectMessagesChanged(messageRecord.project_id);
 
@@ -222,7 +223,7 @@ export async function deleteProjectMessage(messageId: number): Promise<MessageAc
     const parsedMessage = parseMessageDescription(messageRecord.description);
 
     for (const attachment of parsedMessage.attachments) {
-      await deleteProjectDocumentByPath(messageRecord.project_id, attachment.path);
+      await deleteProjectDocumentByPath(messageRecord.project_id, currentUser.id, attachment.path);
     }
 
     await query(`
@@ -272,7 +273,7 @@ export async function deleteProjectMessageAttachment(
       attachment.path !== attachmentPath
     ));
 
-    await deleteProjectDocumentByPath(messageRecord.project_id, attachmentToDelete.path);
+    await deleteProjectDocumentByPath(messageRecord.project_id, currentUser.id, attachmentToDelete.path);
 
     if (!parsedMessage.text && nextAttachments.length === 0) {
       await query(`
@@ -290,7 +291,7 @@ export async function deleteProjectMessageAttachment(
       WHERE id = @messageId
     `, {
       messageId,
-      description: buildMessageDescription(parsedMessage.text, nextAttachments),
+      description: buildMessageDescription(parsedMessage.text, nextAttachments, parsedMessage.replyTo),
     });
     notifyProjectMessagesChanged(messageRecord.project_id);
 
@@ -322,69 +323,33 @@ async function getOwnedMessage(
   return queryResult && queryResult.length > 0 ? queryResult[0] : null;
 }
 
-function parseMessageDescription(description: string) {
-  const lines = description.split('\n');
-  const textLines: string[] = [];
-  const attachments: DiscussionAttachment[] = [];
-
-  for (const line of lines) {
-    if (line.startsWith(ATTACHMENT_PREFIX)) {
-      try {
-        const attachment = JSON.parse(line.slice(ATTACHMENT_PREFIX.length));
-        if (typeof attachment?.name === 'string' && typeof attachment?.path === 'string') {
-          attachments.push(attachment);
-        }
-      } catch {
-        textLines.push(line);
-      }
-    } else {
-      textLines.push(line);
-    }
-  }
-
-  return {
-    text: textLines.join('\n').trim(),
-    attachments,
-  };
-}
-
-function buildMessageDescription(text: string, attachments: DiscussionAttachment[]) {
-  const attachmentLines = attachments.map((attachment) => (
-    `${ATTACHMENT_PREFIX}${JSON.stringify(attachment)}`
-  ));
-
-  return [
-    text.trim(),
-    ...attachmentLines,
-  ].filter(Boolean).join('\n');
-}
-
-async function deleteProjectDocumentByPath(projectId: number, filePath: string) {
-  const documentResult = await query(`
-    SELECT id, filePath
+async function deleteProjectDocumentByPath(projectId: number, userId: number, filePath: string) {
+  const [documentInfo] = await query(`
+    SELECT id, filePath, CASE WHEN fileContent IS NULL THEN 0 ELSE 1 END AS storedInDatabase
     FROM ProjectDocuments
-    WHERE project_id = @projectId AND filePath = @filePath
+    WHERE project_id = @projectId AND uploaded_by = @userId AND filePath = @filePath
   `, {
     projectId,
+    userId,
     filePath,
   });
-
-  const documents = (documentResult as any).recordset || documentResult;
-  const documentInfo = documents && documents.length > 0 ? documents[0] : null;
 
   if (!documentInfo) {
     return;
   }
 
-  const publicDir = resolve(process.cwd(), 'public');
-  const absoluteFilePath = resolve(publicDir, documentInfo.filePath.replace(/^\/+/, ''));
+  if (!documentInfo.storedInDatabase) {
+    const publicDir = resolve(process.cwd(), 'public');
+    const mediaDir = resolve(publicDir, 'media');
+    const absoluteFilePath = resolve(publicDir, `.${documentInfo.filePath}`);
+    const relativePath = relative(mediaDir, absoluteFilePath);
 
-  if (!absoluteFilePath.startsWith(publicDir)) {
-    throw new Error('Некорректный путь файла');
-  }
+    if (!documentInfo.filePath.startsWith('/media/') || !relativePath ||
+        relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
+      throw new Error('Некорректный путь файла');
+    }
 
-  if (existsSync(absoluteFilePath)) {
-    await unlink(absoluteFilePath);
+    if (existsSync(absoluteFilePath)) await unlink(absoluteFilePath);
   }
 
   await query(`

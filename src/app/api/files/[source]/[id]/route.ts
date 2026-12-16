@@ -3,6 +3,7 @@ import { query } from '@/db/connect';
 import { open, realpath } from 'fs/promises';
 import path from 'path';
 import { Readable } from 'stream';
+import { projectDocumentTokenPattern, projectDocumentUrlPrefix } from '@/app/tasks/views/project/documentPath';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,19 +33,35 @@ function previewType(name: string) {
 
 type Context = { params: Promise<{ source: string; id: string }> };
 
+function fileHeaders(request: Request, originalName: string, size: number | string) {
+  const name = path.basename(originalName).replace(/[\r\n\0]/g, '');
+  const mimeType = previewType(name);
+  const download = new URL(request.url).searchParams.get('download') === '1' || !mimeType;
+  const encodedName = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return {
+    ...privateHeaders,
+    'Content-Type': mimeType || 'application/octet-stream',
+    'Content-Length': String(size),
+    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="file"; filename*=UTF-8''${encodedName}`,
+  };
+}
+
 export async function GET(request: Request, context: Context) {
   try {
     const session = await getSession();
     if (!session.isLoggedIn || !session.userId) return new Response(null, { status: 401, headers: privateHeaders });
     const { source, id } = await context.params;
-    if (!['task', 'project'].includes(source) || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
+    const byToken = source === 'project' && projectDocumentTokenPattern.test(id);
+    const byId = /^[1-9]\d*$/.test(id) && Number(id) <= 2147483647;
+    if (!['task', 'project'].includes(source) || (!byId && !byToken)) {
       return new Response(null, { status: 400, headers: privateHeaders });
     }
 
     const documentQuery = source === 'task'
       ? 'SELECT d.filePath, d.originalName, t.projectId FROM TaskDocuments d INNER JOIN Task t ON t.id = d.taskId WHERE d.id = @id'
-      : 'SELECT d.filePath, d.originalName, d.project_id AS projectId FROM ProjectDocuments d WHERE d.id = @id';
-    const files = await query(documentQuery, { id: Number(id) });
+      : `SELECT d.id, d.filePath, d.originalName, d.project_id AS projectId, DATALENGTH(d.fileContent) AS contentSize
+         FROM ProjectDocuments d WHERE ${byToken ? 'd.filePath = @filePath' : 'd.id = @id'}`;
+    const files = await query(documentQuery, byToken ? { filePath: `${projectDocumentUrlPrefix}${id}` } : { id: Number(id) });
     if (!files.length) return new Response(null, { status: 404, headers: privateHeaders });
     const file = files[0];
 
@@ -55,6 +72,17 @@ export async function GET(request: Request, context: Context) {
         WHERE pe.projectId = p.id AND e.companyId = p.companyId AND e.userId = @userId)
     )`, { projectId: file.projectId, userId: session.userId });
     if (!access.length) return new Response(null, { status: 404, headers: privateHeaders });
+
+    if (source === 'project' && file.contentSize != null) {
+      const headers = fileHeaders(request, file.originalName || 'file', file.contentSize);
+      if (request.method === 'HEAD') return new Response(null, { headers });
+      const [stored] = await query('SELECT fileContent FROM ProjectDocuments WHERE id = @id AND project_id = @projectId', {
+        id: file.id,
+        projectId: file.projectId,
+      });
+      if (!Buffer.isBuffer(stored?.fileContent)) return new Response(null, { status: 404, headers: privateHeaders });
+      return new Response(new Uint8Array(stored.fileContent), { headers });
+    }
 
     if (typeof file.filePath !== 'string' || !file.filePath.startsWith('/media/') || /[\\\0]/.test(file.filePath)) {
       return new Response(null, { status: 404, headers: privateHeaders });
@@ -72,16 +100,7 @@ export async function GET(request: Request, context: Context) {
         await handle.close();
         return new Response(null, { status: 404, headers: privateHeaders });
       }
-      const name = path.basename(String(file.originalName || resolvedFile)).replace(/[\r\n\0]/g, '');
-      const mimeType = previewType(name);
-      const download = new URL(request.url).searchParams.get('download') === '1' || !mimeType;
-      const encodedName = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-      const headers = {
-        ...privateHeaders,
-        'Content-Type': mimeType || 'application/octet-stream',
-        'Content-Length': String(info.size),
-        'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="file"; filename*=UTF-8''${encodedName}`,
-      };
+      const headers = fileHeaders(request, file.originalName || resolvedFile, info.size);
       if (request.method === 'HEAD') { await handle.close(); return new Response(null, { headers }); }
       // Stream instead of buffering the entire file in memory. The stream closes the handle.
       return new Response(Readable.toWeb(handle.createReadStream()) as ReadableStream<Uint8Array>, { headers });

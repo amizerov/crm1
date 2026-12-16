@@ -12,9 +12,47 @@ function load(file, dependencies = {}) {
   return exports;
 }
 
+function loadMessageContent() {
+  return load('src/app/tasks/views/project/messageContent.ts', {
+    './documentPath': load('src/app/tasks/views/project/documentPath.ts'),
+  });
+}
+
+test('project uploads save metadata and binary content together after checking project access', async () => {
+  const contents = Uint8Array.of(0, 1, 128, 255);
+  let allowed = true;
+  const { uploadProjectDocument } = load('src/app/tasks/views/project/actions/uploadDocument.ts', {
+    '@/lib/requireApprovedUser': { requireApprovedUser: async () => 5 },
+    '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: 5 }) },
+    '@/lib/fileValidation': { validateFileComprehensive: async () => ({ valid: true }), sanitizeFileName: name => name },
+    '../projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
+    '../documentPath': load('src/app/tasks/views/project/documentPath.ts'),
+    '@/db/connect': { query: async (statement, params) => {
+      assert.match(statement, /INSERT INTO ProjectDocuments[\s\S]*fileContent/);
+      assert.match(statement, /e\.userId = @userId/);
+      assert.equal(params.projectId, 7);
+      assert.equal(params.userId, 5);
+      assert.equal(params.fileSize, contents.length);
+      assert.deepEqual(params.fileContent, Buffer.from(contents));
+      return allowed ? [{ id: 42 }] : [];
+    } },
+  });
+  const form = new FormData();
+  form.append('file', new File([contents], 'Report.pdf', { type: 'application/pdf' }));
+
+  const uploaded = await uploadProjectDocument(7, form);
+  assert.equal(uploaded.success, true);
+  assert.equal(uploaded.documentId, 42);
+  const { isProjectDocumentUrl } = load('src/app/tasks/views/project/documentPath.ts');
+  assert.ok(isProjectDocumentUrl(uploaded.filePath));
+  allowed = false;
+  assert.equal((await uploadProjectDocument(7, form)).success, false);
+});
+
 test('new project messages email permitted participants after saving, without exposing attachment paths', async () => {
   const callbacks = [];
   const sent = [];
+  const saved = [];
   let canPost = true;
   const { addProjectMessage } = load('src/app/tasks/views/project/actions/getMessages.ts', {
     '@/lib/requireApprovedUser': { requireApprovedUser: async () => 1 },
@@ -22,6 +60,7 @@ test('new project messages email permitted participants after saving, without ex
     '@/lib/projectMessageEvents': { notifyProjectMessagesChanged: () => {} },
     '@/lib/userApproval': load('src/lib/userApproval.ts', { '@/db/connect': {} }),
     '../projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
+    '../messageContent': loadMessageContent(),
     'next/server': { after: callback => callbacks.push(callback) },
     '@/lib/email': { sendEmail: async (...mail) => { sent.push(mail); return { success: true }; } },
     '@/db/connect': { query: async (statement, params) => {
@@ -30,6 +69,8 @@ test('new project messages email permitted participants after saving, without ex
       assert.match(statement, /e\.companyId = p\.companyId/);
       if (statement.includes('INSERT INTO')) {
         assert.equal(params.userId, 1);
+        assert.match(statement, /pa\.project_id = p\.id AND pa\.id = @replyTo/);
+        saved.push(params);
         return canPost ? [{ id: 8 }] : [];
       }
       return [
@@ -41,15 +82,122 @@ test('new project messages email permitted participants after saving, without ex
     } },
   });
 
-  await addProjectMessage(7, 'Hello\n__PROJECT_ATTACHMENT__{"name":"Brief.pdf","path":"/media/internal.pdf"}');
+  await addProjectMessage(7, 'Hello\n__PROJECT_ATTACHMENT__{"name":"Brief.pdf","path":"/media/internal.pdf"}', 6);
+  assert.equal(saved[0].replyTo, 6);
   assert.equal(sent.length, 0);
   assert.equal(callbacks.length, 1);
   await callbacks[0]();
   assert.deepEqual(sent.map(mail => mail[0].toLowerCase()), ['owner@example.invalid', 'member@example.invalid']);
   assert.match(sent[0][3], /Owner[\s\S]*Hello[\s\S]*Brief\.pdf/);
-  assert.doesNotMatch(sent[0][3], /\/media\/|__PROJECT_ATTACHMENT__/);
+  assert.doesNotMatch(sent[0][3], /\/media\/|__PROJECT_ATTACHMENT__|__PROJECT_REPLY__/);
 
   canPost = false;
   await assert.rejects(addProjectMessage(7, 'Denied'), /недоступен/);
   assert.equal(callbacks.length, 1);
+});
+
+test('message text, attachments and reply references survive a round trip', () => {
+  const { buildMessageDescription, parseMessageDescription } = loadMessageContent();
+  const attachment = { name: 'Report.pdf', path: '/media/p7/report.pdf' };
+  assert.deepEqual(parseMessageDescription(buildMessageDescription('Hello\nNext line', [attachment], 6)), {
+    text: 'Hello\nNext line', attachments: [attachment], replyTo: 6,
+  });
+  assert.deepEqual(parseMessageDescription('Earlier message'), { text: 'Earlier message', attachments: [], replyTo: null });
+  const stored = { name: 'Report.pdf', path: '/api/files/project/44444444-4444-4444-8444-444444444444' };
+  assert.deepEqual(parseMessageDescription(buildMessageDescription('', [stored])).attachments, [stored]);
+});
+
+test('typing events require project access and use the authenticated identity', async () => {
+  let allowed = false;
+  const events = [];
+  const { GET, POST } = load('src/app/api/projects/[id]/messages/stream/route.ts', {
+    '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: 5, nicName: 'Member' }) },
+    '@/app/tasks/views/project/projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
+    '@/db/connect': { query: async (statement, params) => {
+      assert.match(statement, /e\.companyId = p\.companyId/);
+      assert.deepEqual(params, { projectId: 7, userId: 5 });
+      return allowed ? [{ id: 7 }] : [];
+    } },
+    '@/lib/projectMessageEvents': {
+      notifyProjectTyping: (...args) => events.push(args),
+    },
+  });
+  const url = 'http://localhost/api/projects/7/messages/stream';
+  const typing = () => new Request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ typing: true, name: 'Spoofed', userId: 1 }),
+  });
+  assert.equal((await GET(new Request(url))).status, 404);
+  assert.equal((await POST(typing())).status, 404);
+  assert.deepEqual(events, []);
+  allowed = true;
+  assert.equal((await POST(typing())).status, 200);
+  assert.deepEqual(events, [[7, 5, 'Member', true]]);
+});
+
+test('chat presence is scoped to the project and lasts until the last tab closes', async () => {
+  let userId = 1;
+  const { GET } = load('src/app/api/projects/[id]/messages/stream/route.ts', {
+    '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: userId }) },
+    '@/app/tasks/views/project/projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
+    '@/db/connect': { query: async () => [{ id: 7 }] },
+    '@/lib/projectMessageEvents': load('src/lib/projectMessageEvents.ts'),
+  });
+  const connections = [];
+  const decoder = new TextDecoder();
+  async function connect(projectId) {
+    const request = new Request(`http://localhost/api/projects/${projectId}/messages/stream`);
+    const response = await GET(request);
+    const reader = response.body.getReader();
+    connections.push(reader);
+    assert.match(decoder.decode((await reader.read()).value), /event: connected/);
+    return reader;
+  }
+  async function online(reader) {
+    const { value } = await reader.read();
+    const [event, data] = decoder.decode(value).trim().split('\n');
+    assert.equal(event, 'event: presence');
+    return JSON.parse(data.slice('data: '.length)).onlineUserIds;
+  }
+
+  try {
+    const first = await connect(7);
+    assert.deepEqual(await online(first), [1]);
+    userId = 2;
+    const second = await connect(7);
+    assert.deepEqual(await online(first), [1, 2]);
+    assert.deepEqual(await online(second), [1, 2]);
+    const secondTab = await connect(7);
+    assert.deepEqual(await online(first), [1, 2]);
+    await second.cancel();
+    assert.deepEqual(await online(first), [1, 2]);
+
+    userId = 3;
+    const anotherProject = await connect(8);
+    assert.deepEqual(await online(anotherProject), [3]);
+    await secondTab.cancel();
+    assert.deepEqual(await online(first), [1]);
+  } finally {
+    await Promise.all(connections.map(reader => reader.cancel()));
+  }
+});
+
+test('project roster returns only approved members and their display names', async () => {
+  const { getProjectMembers } = load('src/app/tasks/views/project/actions/getMembers.ts', {
+    '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: 5 }) },
+    '@/lib/userApproval': load('src/lib/userApproval.ts', { '@/db/connect': {} }),
+    '../projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
+    '@/db/connect': { query: async (statement, params) => {
+      assert.deepEqual(params, { projectId: 7, userId: 5 });
+      assert.match(statement, /c\.ownerId = u\.id/);
+      assert.match(statement, /e\.userId = @userId/);
+      return [
+        { id: 1, name: 'Owner' },
+        { id: 5, name: 'Participant', isAprooved: true, isVerified: true },
+        { id: 9, name: 'Inactive', isAprooved: false, isVerified: true },
+      ];
+    } },
+  });
+  assert.deepEqual(await getProjectMembers(7), [{ id: 1, name: 'Owner' }, { id: 5, name: 'Participant' }]);
 });

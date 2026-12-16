@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import Image from 'next/image';
 import { useConfirmation } from '@/components/ConfirmationProvider';
+import { getProjectMembers, type ProjectMember } from '../actions/getMembers';
 import {
   getProjectMessages,
   addProjectMessage,
@@ -11,17 +13,13 @@ import {
   ProjectMessage
 } from '../actions/getMessages';
 import { uploadProjectDocument } from '../actions/uploadDocument';
+import { buildMessageDescription, parseMessageDescription, type DiscussionAttachment } from '../messageContent';
 
 interface DiscussionProps {
   projectId: number;
   currentUserId: number;
   onMessagesChanged?: (messages: ProjectMessage[]) => void;
   onDocumentsChanged?: () => void;
-}
-
-interface DiscussionAttachment {
-  name: string;
-  path: string;
 }
 
 type FeedbackDialogVariant = 'danger' | 'warning' | 'info';
@@ -33,7 +31,9 @@ interface FeedbackDialogState {
   confirmLabel: string;
 }
 
-const ATTACHMENT_PREFIX = '__PROJECT_ATTACHMENT__';
+const dayFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
+const chatButton = 'cursor-pointer rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700';
 
 export default function Discussion({
   projectId,
@@ -52,71 +52,40 @@ export default function Discussion({
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [feedbackDialog, setFeedbackDialog] = useState<FeedbackDialogState | null>(null);
+  const [replyTo, setReplyTo] = useState<number | null>(null);
+  const [search, setSearch] = useState('');
+  const [jumpTo, setJumpTo] = useState<{ id: number } | null>(null);
+  const [atEnd, setAtEnd] = useState(true);
+  const [missingAvatars, setMissingAvatars] = useState<number[]>([]);
+  const [members, setMembers] = useState<ProjectMember[] | null>(null);
+  const [onlineUsers, setOnlineUsers] = useState<Set<number> | null>(null);
+  const [typing, setTyping] = useState<Record<number, { name: string; until: number }>>({});
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesRef = useRef<ProjectMessage[]>([]);
   const isRefreshingRef = useRef(false);
-
-  useEffect(() => {
-    loadMessages();
-  }, [projectId]);
-
-  useEffect(() => {
-    const eventSource = new EventSource(`/api/projects/${projectId}/messages/stream`);
-    const handleConnected = () => {
-      console.info('Project discussion SSE connected', { projectId });
+  const refreshAgain = useRef(false);
+  const stayAtEnd = useRef(true);
+  const typingSentAt = useRef(0);
+  const typingTimer = useRef<number | undefined>(undefined);
+  const parsed = useMemo(() => messages.map(message => {
+    const sentAt = new Date(message.dtc);
+    return {
+      ...message,
+      content: parseMessageDescription(message.description),
+      sentAt: Number.isFinite(sentAt.getTime()) ? sentAt : null,
     };
-    const handleMessagesChanged = () => {
-      console.info('Project discussion SSE messages-changed', { projectId });
-      void refreshMessages();
-    };
-    const handleError = (event: Event) => {
-      console.warn('Project discussion SSE error', { projectId, event });
-    };
+  }), [messages]);
+  const byId = useMemo(() => new Map(parsed.map(message => [message.id, message])), [parsed]);
+  const reply = replyTo === null ? undefined : byId.get(replyTo);
+  const term = search.trim().toLowerCase();
+  const visible = term ? parsed.filter(message =>
+    [message.user_name, message.content.text, ...message.content.attachments.map(file => file.name)]
+      .some(value => value?.toLowerCase().includes(term))) : parsed;
+  const typingNames = Object.values(typing).map(user => user.name);
 
-    eventSource.addEventListener('connected', handleConnected);
-    eventSource.addEventListener('messages-changed', handleMessagesChanged);
-    eventSource.addEventListener('error', handleError);
-
-    const intervalId = window.setInterval(() => {
-      void pollMessages();
-    }, 60000);
-
-    return () => {
-      eventSource.removeEventListener('connected', handleConnected);
-      eventSource.removeEventListener('messages-changed', handleMessagesChanged);
-      eventSource.removeEventListener('error', handleError);
-      eventSource.close();
-      window.clearInterval(intervalId);
-    };
-  }, [projectId]);
-
-  useEffect(() => {
-    if (!isLoading) {
-      textareaRef.current?.focus({ preventScroll: true });
-      if (messagesContainerRef.current) {
-        messagesContainerRef.current.scrollTo({
-          top: messagesContainerRef.current.scrollHeight,
-          behavior: 'smooth',
-        });
-      }
-    }
-  }, [messages, isLoading]);
-
-  const loadMessages = async () => {
-    try {
-      setIsLoading(true);
-      const messagesData = await getProjectMessages(projectId);
-      applyMessages(messagesData);
-    } catch (error) {
-      console.error('Ошибка загрузки сообщений:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const applyMessages = (updatedMessages: ProjectMessage[]) => {
+  const applyMessages = useCallback((updatedMessages: ProjectMessage[]) => {
     const currentMessages = messagesRef.current;
     const hasChanges =
       updatedMessages.length !== currentMessages.length ||
@@ -127,8 +96,9 @@ export default function Discussion({
           !currentMessage ||
           message.id !== currentMessage.id ||
           message.description !== currentMessage.description ||
-          message.dtc !== currentMessage.dtc ||
-          message.dtu !== currentMessage.dtu
+          String(message.dtc) !== String(currentMessage.dtc) ||
+          String(message.dtu) !== String(currentMessage.dtu) ||
+          message.user_name !== currentMessage.user_name
         );
       });
 
@@ -137,37 +107,142 @@ export default function Discussion({
     messagesRef.current = updatedMessages;
     setMessages(updatedMessages);
     onMessagesChanged?.(updatedMessages);
-  };
+  }, [onMessagesChanged]);
 
-  const refreshMessages = async () => {
-    try {
-      const updatedMessages = await getProjectMessages(projectId);
-      applyMessages(updatedMessages);
-    } catch (error) {
-      console.error('РћС€РёР±РєР° РѕР±РЅРѕРІР»РµРЅРёСЏ СЃРѕРѕР±С‰РµРЅРёР№:', error);
+  const refreshMessages = useCallback(async () => {
+    if (isRefreshingRef.current) {
+      refreshAgain.current = true;
+      return;
     }
-  };
-
-  const pollMessages = async () => {
-    if (isRefreshingRef.current) return;
-
+    isRefreshingRef.current = true;
     try {
-      isRefreshingRef.current = true;
-      await refreshMessages();
+      do {
+        refreshAgain.current = false;
+        const updatedMessages = await getProjectMessages(projectId);
+        applyMessages(updatedMessages);
+      } while (refreshAgain.current);
+    } catch (error) {
+      console.error('Ошибка обновления сообщений:', error);
     } finally {
       isRefreshingRef.current = false;
     }
-  };
+  }, [applyMessages, projectId]);
 
-  const notifyProjectMessagesChanged = async () => {
-    try {
-      await fetch(`/api/projects/${projectId}/messages/stream`, {
-        method: 'POST',
+  useEffect(() => {
+    void refreshMessages().finally(() => setIsLoading(false));
+  }, [refreshMessages]);
+
+  useEffect(() => {
+    const eventSource = new EventSource(`/api/projects/${projectId}/messages/stream`);
+    let disposed = false;
+    let loadingMembers = false;
+    const refreshMembers = async () => {
+      if (loadingMembers) return;
+      loadingMembers = true;
+      try {
+        const updated = await getProjectMembers(projectId);
+        if (!disposed) setMembers(updated);
+      } catch (error) {
+        console.error('Ошибка обновления списка участников проекта:', error);
+      } finally {
+        loadingMembers = false;
+      }
+    };
+    void refreshMembers();
+
+    const handleConnected = () => {
+      void refreshMessages();
+      void refreshMembers();
+    };
+    const handleMessagesChanged = () => {
+      void refreshMessages();
+    };
+    const handleError = (event: Event) => {
+      setOnlineUsers(null);
+      console.warn('Project discussion SSE error', { projectId, event });
+    };
+    const handlePresence = (event: MessageEvent<string>) => {
+      const { onlineUserIds } = JSON.parse(event.data) as { onlineUserIds: number[] };
+      setOnlineUsers(new Set(onlineUserIds));
+    };
+    const handleTyping = (event: MessageEvent<string>) => {
+      const { userId, name, typing: active } = JSON.parse(event.data);
+      if (userId === currentUserId) return;
+      setTyping(previous => {
+        const next = { ...previous };
+        if (active) next[userId] = { name, until: Date.now() + 5000 };
+        else delete next[userId];
+        return next;
       });
-    } catch (error) {
-      console.warn('Project discussion SSE notify failed', { projectId, error });
+    };
+
+    eventSource.addEventListener('connected', handleConnected);
+    eventSource.addEventListener('messages-changed', handleMessagesChanged);
+    eventSource.addEventListener('error', handleError);
+    eventSource.addEventListener('typing', handleTyping);
+    eventSource.addEventListener('presence', handlePresence);
+
+    const membersIntervalId = window.setInterval(() => { void refreshMembers(); }, 60000);
+
+    const intervalId = window.setInterval(() => {
+      void refreshMessages();
+    }, 15000);
+    const expiryId = window.setInterval(() => {
+      const now = Date.now();
+      setTyping(previous => {
+        const entries = Object.entries(previous);
+        const fresh = entries.filter(([, entry]) => entry.until > now);
+        return fresh.length === entries.length ? previous : Object.fromEntries(fresh);
+      });
+    }, 1000);
+
+    return () => {
+      disposed = true;
+      eventSource.close();
+      window.clearInterval(membersIntervalId);
+      window.clearInterval(intervalId);
+      window.clearInterval(expiryId);
+      window.clearTimeout(typingTimer.current);
+    };
+  }, [projectId, currentUserId, refreshMessages]);
+
+  useEffect(() => {
+    if (!isLoading && !term && stayAtEnd.current) {
+      const panel = messagesContainerRef.current;
+      if (panel) panel.scrollTop = panel.scrollHeight;
     }
-  };
+  }, [messages, isLoading, term]);
+
+  useEffect(() => {
+    if (jumpTo === null) return;
+    document.getElementById(`project-message-${projectId}-${jumpTo.id}`)?.focus();
+  }, [jumpTo, projectId]);
+
+  function publishTyping(active: boolean) {
+    void fetch(`/api/projects/${projectId}/messages/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ typing: active }),
+    }).catch(() => {});
+  }
+
+  function stopTyping() {
+    window.clearTimeout(typingTimer.current);
+    if (typingSentAt.current) publishTyping(false);
+    typingSentAt.current = 0;
+  }
+
+  function changeDraft(value: string) {
+    setNewMessage(value);
+    if (!value.trim()) return stopTyping();
+    const now = Date.now();
+    if (now - typingSentAt.current > 2000) {
+      typingSentAt.current = now;
+      publishTyping(true);
+    }
+    window.clearTimeout(typingTimer.current);
+    typingTimer.current = window.setTimeout(stopTyping, 3000);
+  }
 
   const showErrorDialog = (message: string) => {
     setFeedbackDialog({
@@ -202,23 +277,20 @@ export default function Discussion({
         });
       }
 
-      const attachmentLines = uploadedAttachments.map((attachment) => (
-        `${ATTACHMENT_PREFIX}${JSON.stringify(attachment)}`
-      ));
-      const messageText = [
-        newMessage.trim(),
-        ...attachmentLines,
-      ].filter(Boolean).join('\n');
-
-      await addProjectMessage(projectId, messageText);
+      const messageText = buildMessageDescription(newMessage, uploadedAttachments);
+      await addProjectMessage(projectId, messageText, replyTo ?? undefined);
+      stayAtEnd.current = true;
+      setAtEnd(true);
+      setSearch('');
+      stopTyping();
       setNewMessage('');
+      setReplyTo(null);
       setSelectedFiles([]);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
       
       await refreshMessages();
-      await notifyProjectMessagesChanged();
       if (uploadedAttachments.length > 0) {
         onDocumentsChanged?.();
       }
@@ -242,31 +314,8 @@ export default function Discussion({
     }
   };
 
-  const parseMessage = (description: string) => {
-    const lines = description.split('\n');
-    const textLines: string[] = [];
-    const attachments: DiscussionAttachment[] = [];
-
-    for (const line of lines) {
-      if (line.startsWith(ATTACHMENT_PREFIX)) {
-        try {
-          attachments.push(JSON.parse(line.slice(ATTACHMENT_PREFIX.length)));
-        } catch {
-          textLines.push(line);
-        }
-      } else {
-        textLines.push(line);
-      }
-    }
-
-    return {
-      text: textLines.join('\n').trim(),
-      attachments,
-    };
-  };
-
   const startEditMessage = (message: ProjectMessage) => {
-    const parsedMessage = parseMessage(message.description);
+    const parsedMessage = parseMessageDescription(message.description);
     setEditingMessageId(message.id);
     setEditingText(parsedMessage.text);
   };
@@ -288,7 +337,6 @@ export default function Discussion({
 
       cancelEditMessage();
       await refreshMessages();
-      await notifyProjectMessagesChanged();
     } catch (error) {
       console.error('Ошибка редактирования сообщения:', error);
       showErrorDialog(error instanceof Error ? error.message : 'Ошибка редактирования сообщения');
@@ -317,7 +365,6 @@ export default function Discussion({
       }
 
       await refreshMessages();
-      await notifyProjectMessagesChanged();
       onDocumentsChanged?.();
     } catch (error) {
       console.error('Ошибка удаления сообщения:', error);
@@ -343,7 +390,6 @@ export default function Discussion({
       }
 
       await refreshMessages();
-      await notifyProjectMessagesChanged();
       onDocumentsChanged?.();
     } catch (error) {
       console.error('Ошибка удаления файла:', error);
@@ -352,6 +398,14 @@ export default function Discussion({
       setDeletingAttachmentPath(null);
     }
   };
+
+  function scrollToLatest() {
+    stayAtEnd.current = true;
+    setAtEnd(true);
+    setSearch('');
+    const panel = messagesContainerRef.current;
+    if (panel) panel.scrollTop = panel.scrollHeight;
+  }
 
   if (isLoading) {
     return (
@@ -363,57 +417,67 @@ export default function Discussion({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-      <div className="flex items-center justify-between mb-4 flex-shrink-0">
-        <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100">
-          Обсуждение проекта
-        </h3>
-      </div>
-
-      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+    <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-3 overflow-hidden lg:grid-cols-[minmax(0,1fr)_14rem] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_16rem]">
+      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
         <div
           ref={messagesContainerRef}
-          className="flex-1 min-h-0 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4"
+          onScroll={event => {
+            const panel = event.currentTarget;
+            const nearEnd = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 60;
+            stayAtEnd.current = nearEnd;
+            setAtEnd(nearEnd);
+          }}
+          aria-label="История сообщений"
+          className="min-h-0 flex-1 overflow-auto rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900"
         >
-          {messages.length === 0 ? (
-            <div className="text-center py-12 text-gray-500 dark:text-gray-400">
-              <div className="text-4xl mb-4">💬</div>
-              <p>Сообщений пока нет</p>
-              <p className="text-sm mt-2">Начните обсуждение проекта</p>
-            </div>
+          {visible.length === 0 ? (
+            <p className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
+              {term ? 'Сообщения не найдены' : 'Сообщений пока нет'}
+            </p>
           ) : (
-            <div className="space-y-4 pb-4">
-              {messages.map((message) => (
-                (() => {
-                  const parsedMessage = parseMessage(message.description);
+            <div className="mx-auto max-w-4xl space-y-3 pb-2">
+              {visible.map((message, index) => {
+                  const parsedMessage = message.content;
+                  const original = parsedMessage.replyTo === null ? undefined : byId.get(parsedMessage.replyTo);
                   const isOwnMessage = message.user_id === currentUserId;
                   const isEditing = editingMessageId === message.id;
                   const isProcessing = processingMessageId === message.id;
+                  const day = message.sentAt && dayFormat.format(message.sentAt);
+                  const previous = visible[index - 1]?.sentAt;
+                  const showDay = day && (!previous || day !== dayFormat.format(previous));
+                  const author = message.user_name || 'Пользователь';
 
                   return (
-                    <div key={message.id} className="flex space-x-3">
-                      <div className="w-8 h-8 bg-gray-200 dark:bg-gray-600 rounded-full flex items-center justify-center flex-shrink-0">
-                        <span className="text-gray-600 dark:text-gray-300 text-sm font-medium">
-                          {(message.user_name || 'У').charAt(0).toUpperCase()}
+                    <div key={message.id}>
+                      {showDay && (
+                        <div className="mb-3 text-center">
+                          <span className="rounded-full bg-gray-200 px-3 py-1 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">{day}</span>
+                        </div>
+                      )}
+                      <article id={`project-message-${projectId}-${message.id}`} tabIndex={-1}
+                        className={`flex items-end gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-blue-500 ${isOwnMessage ? 'flex-row-reverse' : ''}`}>
+                        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                          {message.user_id && !missingAvatars.includes(message.user_id) ? (
+                            <Image src={`/api/projects/${projectId}/avatars/${message.user_id}`} alt="" width={32} height={32} unoptimized
+                              className="size-full object-cover" onError={() => setMissingAvatars(ids =>
+                                ids.includes(message.user_id) ? ids : [...ids, message.user_id])} />
+                          ) : author.charAt(0).toUpperCase()}
                         </span>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center space-x-2">
-                            <h4 className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                              {message.user_name || 'Пользователь'}
-                            </h4>
-                            <span className="text-xs text-gray-500 dark:text-gray-400">
-                              {new Date(message.dtc).toLocaleString('ru-RU')}
-                            </span>
-                            {message.dtu && (
-                              <span className="text-xs text-gray-400 dark:text-gray-500">
-                                изменено
-                              </span>
-                            )}
+                        <div className={`min-w-0 max-w-[85%] rounded-xl border px-3 py-2 sm:max-w-[75%] ${isOwnMessage
+                          ? 'border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950'
+                          : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-x-3">
+                          <div className="flex flex-wrap items-center gap-x-2">
+                            <h4 className="break-all text-sm font-semibold text-gray-900 dark:text-gray-100">{author}</h4>
+                            {isOwnMessage && <span className="text-xs text-gray-500 dark:text-gray-400">Вы</span>}
                           </div>
-                          {isOwnMessage && !isEditing && (
+                          {!isEditing && (
                             <div className="flex items-center gap-1">
+                              <button type="button" className={chatButton} onClick={() => {
+                                setReplyTo(message.id);
+                                textareaRef.current?.focus();
+                              }}>Ответить</button>
+                              {isOwnMessage && <>
                               <button
                                 type="button"
                                 onClick={() => startEditMessage(message)}
@@ -436,9 +500,24 @@ export default function Discussion({
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                 </svg>
                               </button>
+                              </>}
                             </div>
                           )}
                         </div>
+                        {parsedMessage.replyTo !== null && (
+                          original ? (
+                            <button type="button" className="mt-1 block max-w-full cursor-pointer truncate border-l-2 border-blue-500 px-2 text-left text-xs text-gray-600 hover:underline dark:text-gray-300"
+                              onClick={() => {
+                                stayAtEnd.current = false;
+                                setAtEnd(false);
+                                setSearch('');
+                                setJumpTo({ id: original.id });
+                              }}>
+                              <span className="font-semibold">{original.user_name || 'Пользователь'}: </span>
+                              {original.content.text || original.content.attachments[0]?.name || 'Вложение'}
+                            </button>
+                          ) : <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Исходное сообщение удалено</p>
+                        )}
                         {isEditing ? (
                           <div className="mt-2">
                             <textarea
@@ -467,7 +546,7 @@ export default function Discussion({
                             </div>
                           </div>
                         ) : parsedMessage.text && (
-                          <p className="text-sm text-gray-700 dark:text-gray-300 mt-1 whitespace-pre-wrap">
+                          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100">
                             {parsedMessage.text}
                           </p>
                         )}
@@ -504,23 +583,50 @@ export default function Discussion({
                             ))}
                           </div>
                         )}
-                      </div>
+                        <div className="mt-1 text-right text-xs text-gray-500 dark:text-gray-400">
+                          {message.dtu && 'изменено · '}
+                          {message.sentAt && <time dateTime={message.sentAt.toISOString()}>{timeFormat.format(message.sentAt)}</time>}
+                        </div>
+                        </div>
+                      </article>
                     </div>
                   );
-                })()
-              ))}
+              })}
             </div>
           )}
         </div>
 
-        <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
-          <form onSubmit={handleSendMessage} className="flex space-x-3">
+        <div className="mt-3 shrink-0 border-t border-gray-200 pt-2 dark:border-gray-700">
+          <div className="mb-2 flex min-h-6 items-center justify-between gap-2">
+            <p role="status" className="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">
+              {typingNames.length > 0 && `${typingNames.join(', ')} — ${typingNames.length > 1 ? 'печатают' : 'печатает'}…`}
+            </p>
+            {(!atEnd || term) && <button type="button" className={chatButton} onClick={scrollToLatest}>К последним сообщениям ↓</button>}
+          </div>
+          {reply && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-md border-l-2 border-blue-500 bg-gray-50 px-3 py-1.5 text-sm dark:bg-gray-800">
+              <span className="min-w-0 truncate">
+                <strong>Ответ {reply.user_name || 'пользователю'}</strong>
+                <span className="ml-2 text-gray-600 dark:text-gray-300">{reply.content.text || reply.content.attachments[0]?.name}</span>
+              </span>
+              <button type="button" className={chatButton} aria-label="Отменить ответ" onClick={() => setReplyTo(null)}>×</button>
+            </div>
+          )}
+          <form onSubmit={handleSendMessage} className="flex items-start gap-2">
             <div className="flex-1">
               <textarea
                 value={newMessage}
-                onChange={(e) => setNewMessage(e.target.value)}
+                onChange={e => changeDraft(e.target.value)}
+                onBlur={stopTyping}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                aria-label="Сообщение"
                 placeholder="Написать сообщение..."
-                rows={3}
+                rows={2}
                 ref={textareaRef}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg resize-none bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               />
@@ -577,6 +683,49 @@ export default function Discussion({
           </form>
         </div>
       </div>
+
+      <aside aria-label="Участники проекта"
+        className="flex max-h-36 min-h-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 lg:max-h-none">
+        <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-2 border-b border-gray-200 px-3 py-2.5 dark:border-gray-700">
+          <h3 className="text-sm font-semibold">Участники</h3>
+          {members && onlineUsers && (
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {members.filter(member => onlineUsers.has(member.id)).length} в сети
+            </span>
+          )}
+          <input type="search" aria-label="Поиск по чату" placeholder="Поиск по чату" value={search}
+            onChange={event => setSearch(event.target.value)}
+            className="mt-2 w-full min-w-0 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800" />
+        </div>
+        {members?.length ? (
+          <ul className="min-h-0 space-y-3 overflow-y-auto p-3">
+            {members.map(member => {
+              const isOnline = onlineUsers?.has(member.id);
+              return (
+                <li key={member.id} className="flex items-center gap-2">
+                  <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                    {!missingAvatars.includes(member.id) ? (
+                      <Image src={`/api/projects/${projectId}/avatars/${member.id}`} alt="" width={32} height={32} unoptimized
+                        className="size-full object-cover" onError={() => setMissingAvatars(ids =>
+                          ids.includes(member.id) ? ids : [...ids, member.id])} />
+                    ) : member.name.charAt(0).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium" title={member.name}>{member.name}</p>
+                    <p className={`text-xs ${isOnline ? 'text-green-800 dark:text-green-300' : 'text-gray-500 dark:text-gray-400'}`}>
+                      {isOnline ? 'В сети' : onlineUsers ? 'Не в сети' : 'Статус недоступен'}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="p-3 text-xs text-gray-500 dark:text-gray-400">
+            {members ? 'Нет участников' : 'Список пока недоступен'}
+          </p>
+        )}
+      </aside>
 
       {feedbackDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 px-4 backdrop-blur-sm">

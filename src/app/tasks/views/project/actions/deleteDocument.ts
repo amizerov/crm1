@@ -6,6 +6,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
+import { buildMessageDescription, parseMessageDescription } from '../messageContent';
 
 export interface DeleteDocumentResult {
   success: boolean;
@@ -32,7 +33,7 @@ export async function deleteProjectDocument(
     
     if (source === 'project') {
       const result = await query(`
-        SELECT project_id, filePath, uploaded_by
+        SELECT project_id, filePath, uploaded_by, CASE WHEN fileContent IS NULL THEN 0 ELSE 1 END AS storedInDatabase
         FROM ProjectDocuments
         WHERE id = @documentId
       `, { documentId });
@@ -66,8 +67,8 @@ export async function deleteProjectDocument(
     }
 
     // Удаляем физический файл
-    const filePath = join(process.cwd(), 'public', documentInfo.filePath);
-    if (existsSync(filePath)) {
+    const filePath = documentInfo.storedInDatabase ? null : join(process.cwd(), 'public', documentInfo.filePath);
+    if (filePath && existsSync(filePath)) {
       try {
         await unlink(filePath);
       } catch (fileError) {
@@ -103,14 +104,6 @@ export async function deleteProjectDocument(
     };
   }
 }
-
-interface DiscussionAttachment {
-  name: string;
-  path: string;
-}
-
-const ATTACHMENT_PREFIX = '__PROJECT_ATTACHMENT__';
-
 async function removeDocumentLinksFromProjectMessages(projectId: number, filePath: string) {
   const result = await query(`
     SELECT id, description
@@ -147,42 +140,8 @@ async function removeDocumentLinksFromProjectMessages(projectId: number, filePat
         WHERE id = @messageId
       `, {
         messageId: message.id,
-        description: buildMessageDescription(parsedMessage.text, nextAttachments),
+        description: buildMessageDescription(parsedMessage.text, nextAttachments, parsedMessage.replyTo),
       });
     }
   }
-}
-
-function parseMessageDescription(description: string) {
-  const lines = description.split('\n');
-  const textLines: string[] = [];
-  const attachments: DiscussionAttachment[] = [];
-
-  for (const line of lines) {
-    if (line.startsWith(ATTACHMENT_PREFIX)) {
-      try {
-        attachments.push(JSON.parse(line.slice(ATTACHMENT_PREFIX.length)));
-      } catch {
-        textLines.push(line);
-      }
-    } else {
-      textLines.push(line);
-    }
-  }
-
-  return {
-    text: textLines.join('\n').trim(),
-    attachments,
-  };
-}
-
-function buildMessageDescription(text: string, attachments: DiscussionAttachment[]) {
-  const attachmentLines = attachments.map((attachment) => (
-    `${ATTACHMENT_PREFIX}${JSON.stringify(attachment)}`
-  ));
-
-  return [
-    text.trim(),
-    ...attachmentLines,
-  ].filter(Boolean).join('\n');
 }

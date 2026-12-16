@@ -1,12 +1,12 @@
 'use server';
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
-import { writeFile, mkdir } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 import { validateFileComprehensive, sanitizeFileName } from '@/lib/fileValidation';
+import { projectAccessCondition } from '../projectAccess';
+import { projectDocumentUrlPrefix } from '../documentPath';
 
 export interface UploadDocumentResult {
   success: boolean;
@@ -33,9 +33,13 @@ export async function uploadProjectDocument(
       };
     }
 
-    const file = formData.get('file') as File;
+    if (!Number.isInteger(projectId) || projectId < 1 || projectId > 2147483647) {
+      return { success: false, message: 'Некорректный проект' };
+    }
+
+    const file = formData.get('file');
     
-    if (!file) {
+    if (!(file instanceof File)) {
       return {
         success: false,
         message: 'Файл не найден'
@@ -58,67 +62,47 @@ export async function uploadProjectDocument(
       };
     }
 
-    // Создаем уникальное безопасное имя файла
-    const timestamp = Date.now();
-    const safeName = sanitizeFileName(file.name);
-    const filename = `${timestamp}_${safeName}`;
-    
-    // Создаем путь для сохранения: public/media/p{projectId}/
-    const uploadDir = join(process.cwd(), 'public', 'media', `p${projectId}`);
-    
-    // Создаем директорию, если она не существует
-    if (!existsSync(uploadDir)) {
-      await mkdir(uploadDir, { recursive: true });
-    }
-
-    const filePath = join(uploadDir, filename);
-
-    // Сохраняем файл
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
-    await writeFile(filePath, buffer);
-
-    // Путь для БД (относительный)
-    const dbFilePath = `/media/p${projectId}/${filename}`;
-
-    // Сохраняем информацию о файле в БД
-    const result = await query(`
+    const token = randomUUID();
+    const filename = `${token}_${sanitizeFileName(file.name)}`.slice(0, 255);
+    const filePath = `${projectDocumentUrlPrefix}${token}`;
+    const mimeType = file.type || 'application/octet-stream';
+    const [inserted] = await query(`
       INSERT INTO ProjectDocuments (
-        project_id, filename, originalName, filePath, 
-        mimeType, fileSize, uploaded_by
+        project_id, filename, originalName, filePath,
+        mimeType, fileSize, uploaded_by, fileContent
       )
       OUTPUT INSERTED.id
-      VALUES (
-        @projectId, @filename, @originalName, @filePath,
-        @mimeType, @fileSize, @userId
-      )
+      SELECT p.id, @filename, @originalName, @filePath,
+        @mimeType, @fileSize, @userId, @fileContent
+      FROM Project p
+      WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
     `, {
       projectId,
       filename,
       originalName: file.name,
-      filePath: dbFilePath,
-      mimeType: file.type || 'application/octet-stream',
+      filePath,
+      mimeType,
       fileSize: file.size,
+      fileContent: Buffer.from(await file.arrayBuffer()),
       userId: currentUser.id
     });
 
-    const insertResult = (result as any).recordset || result;
-    const insertedId = insertResult && insertResult.length > 0 ? insertResult[0]?.id : undefined;
+    if (!inserted) return { success: false, message: 'Проект недоступен' };
 
     return {
       success: true,
       message: 'Документ успешно загружен',
-      documentId: insertedId,
-      filePath: dbFilePath,
+      documentId: inserted.id,
+      filePath,
       originalName: file.name,
-      mimeType: file.type || 'application/octet-stream',
+      mimeType,
       fileSize: file.size
     };
   } catch (error) {
     console.error('Ошибка при загрузке документа:', error);
     return {
       success: false,
-      message: error instanceof Error ? error.message : 'Ошибка при загрузке документа'
+      message: 'Ошибка при загрузке документа'
     };
   }
 }

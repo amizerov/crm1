@@ -236,8 +236,9 @@ export default function ProjectView({ projectId, currentUserId }: ProjectViewPro
         )}
 
         {activeTab === 'discussion' && (
-          <div className="flex-1 flex flex-col min-h-0 p-6">
+          <div className="flex-1 flex flex-col min-h-0 px-6 py-4">
             <Discussion
+              key={projectId}
               projectId={projectId}
               currentUserId={currentUserId}
               onMessagesChanged={setMessages}
