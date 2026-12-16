@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTheme } from '@/providers/ThemeProvider';
 import TaskHelpDialog from './TaskHelpDialog';
 
 interface NavigationHeaderProps {
@@ -25,6 +26,7 @@ export default function Header({
   onToggleHiddenColumns
 }: NavigationHeaderProps) {
   const [showHelp, setShowHelp] = useState(false);
+  const { toggleTheme } = useTheme();
   const isListView = currentView === 'list';
   const isDeskView = currentView === 'desk';
   const isGanttView = currentView === 'gantt';
@@ -164,7 +166,23 @@ export default function Header({
             {isLoadingHiddenColumns && <span role="status">Загрузка…</span>}
           </label>
         )}
-        <button type="button" onClick={() => setShowHelp(true)} aria-label="Открыть справку" aria-haspopup="dialog" title="Справка" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded bg-gray-200 text-lg font-semibold text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600">?</button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={() => setShowHelp(true)} aria-label="Открыть справку" aria-haspopup="dialog" title="Справка" className="flex h-8 w-8 items-center justify-center rounded bg-gray-200 text-lg font-semibold text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600">?</button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Переключить светлую и тёмную тему"
+            title="Переключить тему"
+            className="flex h-8 w-8 items-center justify-center rounded bg-gray-200 text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+          >
+            <svg className="hidden h-5 w-5 dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+            <svg className="h-5 w-5 dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+            </svg>
+          </button>
+        </div>
         {showHelp && <TaskHelpDialog content={helpContent} onClose={() => setShowHelp(false)} />}
       </div>
     </div>
