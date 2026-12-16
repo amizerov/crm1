@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState } from 'react';
 import TiptapEditor from '../project/components/TiptapEditor';
 import { updateTaskDescription } from '../../actions/updateTaskDescription';
@@ -58,9 +59,16 @@ export default function TaskDescription({
     setIsModalOpen(true);
   };
 
-  const closeModal = () => {
+  const requestConfirmation = useConfirmation();
+
+  const closeModal = async () => {
     if (isEditing) {
-      if (confirm('У вас есть несохраненные изменения. Закрыть без сохранения?')) {
+      if (await requestConfirmation({
+        title: 'Закрыть без сохранения?',
+        message: 'Изменения описания будут потеряны.',
+        confirmLabel: 'Закрыть',
+        variant: 'neutral',
+      })) {
         setContent(description);
         setIsEditing(false);
         setIsModalOpen(false);

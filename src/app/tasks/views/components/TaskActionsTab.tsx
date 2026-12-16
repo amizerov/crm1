@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState, useTransition, useEffect } from 'react';
 import { addTaskAction, updateTaskAction, deleteTaskAction, TaskAction } from '../../actions/taskActions';
 import { ChecklistItem } from '../../actions/taskChecklist';
@@ -114,8 +115,10 @@ export default function TaskActionsTab({
     });
   };
 
-  const handleDelete = (actionId: number) => {
-    if (!confirm('Удалить этот комментарий?')) return;
+  const requestConfirmation = useConfirmation();
+
+  const handleDelete = async (actionId: number) => {
+    if (!await requestConfirmation({ title: 'Удалить комментарий?' })) return;
 
     // Сохраняем для отката
     const deletedAction = actions.find(a => a.id === actionId);

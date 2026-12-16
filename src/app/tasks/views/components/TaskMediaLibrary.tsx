@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState, useEffect } from 'react';
 import { uploadTaskImage } from '../../actions/uploadTaskImage';
 import { getTaskImages, deleteTaskImage, TaskImage } from '../../actions/taskMediaLibrary';
@@ -72,8 +73,10 @@ export default function TaskMediaLibrary({ projectId, taskId, onImageSelect, onC
     }
   };
 
+  const requestConfirmation = useConfirmation();
+
   const handleDeleteImage = async (imagePath: string) => {
-    if (!confirm('Вы уверены, что хотите удалить это изображение?')) return;
+    if (!await requestConfirmation({ title: 'Удалить изображение?' })) return;
 
     try {
       const result = await deleteTaskImage(projectId, taskId, imagePath);

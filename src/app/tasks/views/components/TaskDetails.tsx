@@ -1,5 +1,6 @@
 'use client';
 
+import ConfirmDialog from '@/components/ConfirmDialog';
 import Link from 'next/link';
 import { useEffect, useRef, useState, useTransition, useCallback } from 'react';
 import { updateTaskFromKanban } from '../../actions/updateTaskFromKanban';
@@ -718,58 +719,13 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
       </div>
     </div>
 
-    {/* Модальное окно подтверждения удаления */}
     {showDeleteModal && (
-      <>
-        {/* Backdrop - затемнение фона */}
-        <div 
-          className="fixed inset-0 bg-black/50 z-[60]"
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowDeleteModal(false);
-          }}
-        />
-        
-        {/* Модальное окно */}
-        <div 
-          className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-gray-800 rounded-lg shadow-2xl border-2 border-rose-500 p-6 z-[61] max-w-md w-full mx-4"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-start gap-4">
-            <div className="flex-shrink-0 text-4xl">⚠️</div>
-            <div className="flex-1">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-2">
-                Подтверждение удаления
-              </h3>
-              <p className="text-gray-600 dark:text-gray-400 mb-4">
-                Вы уверены, что хотите удалить задачу &quot;{task.taskName}&quot;? 
-                Это действие нельзя будет отменить.
-              </p>
-              <div className="flex gap-2 justify-end">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowDeleteModal(false);
-                  }}
-                  className="px-4 py-2 bg-slate-500 hover:bg-slate-600 text-white rounded transition-colors cursor-pointer"
-                >
-                  Отмена
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDelete();
-                  }}
-                  disabled={isSaving}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:bg-rose-400 disabled:cursor-not-allowed text-white rounded transition-colors cursor-pointer"
-                >
-                  {isSaving ? 'Удаление...' : 'Удалить'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </>
+      <ConfirmDialog
+        title="Удалить задачу?"
+        message={"Задача «" + task.taskName + "» будет удалена без возможности восстановления."}
+        onCancel={() => setShowDeleteModal(false)}
+        onConfirm={handleDelete}
+      />
     )}
     </>
   );

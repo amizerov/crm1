@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useConfirmation } from '@/components/ConfirmationProvider';
+import { useRef, useState, useTransition } from 'react';
 import {
   addChecklistItem,
   updateChecklistItem,
@@ -28,6 +29,8 @@ export default function TaskChecklist({
   const [editingChecklistText, setEditingChecklistText] = useState('');
   const [isPending, startTransition] = useTransition();
   const [showAddInput, setShowAddInput] = useState(false);
+  const addingItem = useRef(false);
+  const requestConfirmation = useConfirmation();
   
   // Локальное состояние для оптимистичного обновления
   const [optimisticChecklist, setOptimisticChecklist] = useState<ChecklistItem[]>(checklist);
@@ -43,11 +46,14 @@ export default function TaskChecklist({
   // === ОБРАБОТЧИКИ ===
 
   const handleAddChecklistItem = () => {
-    if (!newChecklistItem.trim()) return;
+    const description = newChecklistItem.trim();
+    if (!description || addingItem.current) return;
 
+    // Enter and blur can arrive before the input is disabled.
+    addingItem.current = true;
     startTransition(async () => {
       try {
-        await addChecklistItem(taskId, newChecklistItem.trim(), currentUserId);
+        await addChecklistItem(taskId, description, currentUserId);
         setNewChecklistItem('');
         setShowAddInput(false);
         if (onUpdate) {
@@ -56,6 +62,8 @@ export default function TaskChecklist({
       } catch (error) {
         console.error('Error adding checklist item:', error);
         alert('Ошибка при добавлении пункта');
+      } finally {
+        addingItem.current = false;
       }
     });
   };
@@ -106,12 +114,12 @@ export default function TaskChecklist({
     });
   };
 
-  const handleDeleteChecklistItem = (itemId: number) => {
-    if (!confirm('Удалить этот пункт чеклиста?')) return;
+  const handleDeleteChecklistItem = async (item: ChecklistItem) => {
+    if (!await requestConfirmation({ title: 'Удалить пункт чеклиста?', message: item.description })) return;
 
     startTransition(async () => {
       try {
-        await deleteChecklistItem(itemId);
+        await deleteChecklistItem(item.id);
         if (onUpdate) {
           await onUpdate();
         }
@@ -257,7 +265,8 @@ export default function TaskChecklist({
             disabled={isPending}
             autoFocus
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && newChecklistItem.trim()) {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
                 handleAddChecklistItem();
               } else if (e.key === 'Escape') {
                 setNewChecklistItem('');
@@ -403,7 +412,7 @@ export default function TaskChecklist({
                       Ред.
                     </button>
                     <button
-                      onClick={() => handleDeleteChecklistItem(item.id)}
+                      onClick={() => handleDeleteChecklistItem(item)}
                       className="text-xs px-2 py-1 text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 cursor-pointer"
                       title="Удалить"
                     >

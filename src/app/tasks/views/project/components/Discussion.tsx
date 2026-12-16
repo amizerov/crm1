@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import {
   getProjectMessages,
   addProjectMessage,
@@ -30,8 +31,6 @@ interface FeedbackDialogState {
   message: string;
   variant: FeedbackDialogVariant;
   confirmLabel: string;
-  cancelLabel?: string;
-  onConfirm?: () => void | Promise<void>;
 }
 
 const ATTACHMENT_PREFIX = '__PROJECT_ATTACHMENT__';
@@ -42,6 +41,7 @@ export default function Discussion({
   onMessagesChanged,
   onDocumentsChanged
 }: DiscussionProps) {
+  const requestConfirmation = useConfirmation();
   const [messages, setMessages] = useState<ProjectMessage[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -178,15 +178,6 @@ export default function Discussion({
     });
   };
 
-  const handleDialogConfirm = async () => {
-    const confirmAction = feedbackDialog?.onConfirm;
-    setFeedbackDialog(null);
-
-    if (confirmAction) {
-      await confirmAction();
-    }
-  };
-
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if ((!newMessage.trim() && selectedFiles.length === 0) || isSendingMessage) return;
@@ -307,17 +298,11 @@ export default function Discussion({
   };
 
   const handleDeleteMessage = async (messageId: number) => {
-    setFeedbackDialog({
+    if (!await requestConfirmation({
       title: 'Удалить сообщение?',
       message: 'Прикрепленные к нему файлы тоже будут удалены.',
-      variant: 'danger',
-      confirmLabel: 'Удалить',
-      cancelLabel: 'Отмена',
-      onConfirm: () => deleteMessageConfirmed(messageId),
-    });
-  };
+    })) return;
 
-  const deleteMessageConfirmed = async (messageId: number) => {
     try {
       setProcessingMessageId(messageId);
       const result = await deleteProjectMessage(messageId);
@@ -343,17 +328,11 @@ export default function Discussion({
   };
 
   const handleDeleteAttachment = async (messageId: number, attachment: DiscussionAttachment) => {
-    setFeedbackDialog({
+    if (!await requestConfirmation({
       title: 'Удалить файл?',
       message: `"${attachment.name}" исчезнет из обсуждения и документов проекта.`,
-      variant: 'danger',
-      confirmLabel: 'Удалить',
-      cancelLabel: 'Отмена',
-      onConfirm: () => deleteAttachmentConfirmed(messageId, attachment),
-    });
-  };
+    })) return;
 
-  const deleteAttachmentConfirmed = async (messageId: number, attachment: DiscussionAttachment) => {
     try {
       setDeletingAttachmentPath(attachment.path);
       const result = await deleteProjectMessageAttachment(messageId, attachment.path);
@@ -638,18 +617,9 @@ export default function Discussion({
             </div>
 
             <div className="flex justify-end gap-3 border-t border-gray-100 px-5 py-4 dark:border-gray-700">
-              {feedbackDialog.cancelLabel && (
-                <button
-                  type="button"
-                  onClick={() => setFeedbackDialog(null)}
-                  className="rounded-md bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
-                >
-                  {feedbackDialog.cancelLabel}
-                </button>
-              )}
               <button
                 type="button"
-                onClick={handleDialogConfirm}
+                onClick={() => setFeedbackDialog(null)}
                 className={`rounded-md px-4 py-2 text-sm font-medium text-white ${
                   feedbackDialog.variant === 'danger'
                     ? 'bg-red-600 hover:bg-red-700'

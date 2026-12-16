@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState } from 'react';
 import { uploadTaskDocument, deleteTaskDocument } from '../../actions/taskDocuments';
 import WindowsWindow from '@/components/WindowsWindow';
@@ -72,8 +73,10 @@ export default function TaskDocuments({ taskId, documents }: TaskDocumentsProps)
     e.target.value = '';
   };
 
+  const requestConfirmation = useConfirmation();
+
   const handleDelete = async (documentId: number) => {
-    if (!confirm('Удалить документ?')) return;
+    if (!await requestConfirmation({ title: 'Удалить документ?' })) return;
     
     try {
       const result = await deleteTaskDocument(documentId, taskId);

@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState, useEffect } from 'react';
 import { uploadProjectImage } from '../actions/uploadImage';
 import { getProjectImages, deleteProjectImage, ProjectImage } from '../actions/mediaLibrary';
@@ -71,8 +72,10 @@ export default function MediaLibrary({ projectId, onImageSelect, onClose }: Medi
     }
   };
 
+  const requestConfirmation = useConfirmation();
+
   const handleDeleteImage = async (imagePath: string) => {
-    if (!confirm('Вы уверены, что хотите удалить это изображение?')) return;
+    if (!await requestConfirmation({ title: 'Удалить изображение?' })) return;
 
     try {
       const result = await deleteProjectImage(projectId, imagePath);

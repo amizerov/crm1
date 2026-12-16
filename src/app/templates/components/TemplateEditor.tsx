@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { TemplateWithProcesses, Process } from '../actions/getTemplateById';
@@ -141,8 +142,10 @@ export default function TemplateEditor({ template }: TemplateEditorProps) {
   };
 
   // Удаление шага
+  const requestConfirmation = useConfirmation();
+
   const handleDeleteStep = async (processId: number) => {
-    if (!confirm('Удалить этот шаг?')) return;
+    if (!await requestConfirmation({ title: 'Удалить шаг?' })) return;
 
     setIsSaving(true);
     const result = await deleteProcess(processId);

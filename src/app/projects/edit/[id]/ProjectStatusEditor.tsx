@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { StatusTask } from '../../actions/statusActions';
@@ -106,8 +107,15 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
   };
 
   // Копирование статусов по умолчанию
+  const requestConfirmation = useConfirmation();
+
   const handleCopyFromDefault = async () => {
-    if (!confirm('Скопировать статусы по умолчанию? Это создаст новые статусы для проекта.')) return;
+    if (!await requestConfirmation({
+      title: 'Скопировать статусы по умолчанию?',
+      message: 'В проекте появятся новые статусы.',
+      confirmLabel: 'Скопировать',
+      variant: 'neutral',
+    })) return;
 
     setIsSaving(true);
     const result = await createProjectStatusesFromDefault(projectId);
@@ -122,7 +130,12 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
 
   // Копирование статусов из шаблона
   const handleCopyFromTemplate = async (templateId: number) => {
-    if (!confirm('Скопировать статусы из выбранного шаблона? Это создаст новые статусы для проекта.')) return;
+    if (!await requestConfirmation({
+      title: 'Скопировать статусы из шаблона?',
+      message: 'В проекте появятся новые статусы.',
+      confirmLabel: 'Скопировать',
+      variant: 'neutral',
+    })) return;
 
     setIsSaving(true);
     const result = await createProjectStatusesFromTemplate(projectId, templateId);
@@ -138,7 +151,7 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
 
   // Удаление статуса
   const handleDeleteStatus = async (statusId: number) => {
-    if (!confirm('Удалить этот статус? Это действие нельзя отменить.')) return;
+    if (!await requestConfirmation({ title: 'Удалить статус?', message: 'Это действие нельзя отменить.' })) return;
 
     setIsSaving(true);
     const result = await deleteProjectStatus(statusId, projectId);

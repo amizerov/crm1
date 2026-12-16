@@ -7,6 +7,7 @@ import Footer from '@/components/Footer';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 import ThemeToggle from '@/components/ThemeToggle';
 import NotificationViewport from '@/components/NotificationViewport';
+import ConfirmationProvider from '@/components/ConfirmationProvider';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -42,12 +43,14 @@ export default function RootLayout({
           `}
         </Script>
         <ThemeProvider>
-          <Header />
-          <ThemeToggle />
-          <main className="flex-1 w-[80%] mx-auto px-4 py-5 min-h-0 has-[>[data-dashboard]]:grid has-[>[data-dashboard]]:min-h-min">
-            {children}
-          </main>
-          <Footer />
+          <ConfirmationProvider>
+            <Header />
+            <ThemeToggle />
+            <main className="flex-1 w-[80%] mx-auto px-4 py-5 min-h-0 has-[>[data-dashboard]]:grid has-[>[data-dashboard]]:min-h-min">
+              {children}
+            </main>
+            <Footer />
+          </ConfirmationProvider>
         </ThemeProvider>
         <NotificationViewport />
       </body>

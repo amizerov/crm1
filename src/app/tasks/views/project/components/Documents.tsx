@@ -1,5 +1,6 @@
 'use client';
 
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { useState, useRef } from 'react';
 import { ProjectDocument } from '../actions/getDocuments';
 import { uploadProjectDocument } from '../actions/uploadDocument';
@@ -33,6 +34,7 @@ export default function Documents({
   const [isUploading, setIsUploading] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<ProjectDocument | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletingDocument, setDeletingDocument] = useState(false);
   const [viewMode, setViewMode] = useState<'documents' | 'discussion' | 'tasks'>('documents');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -64,7 +66,8 @@ export default function Documents({
   };
 
   const handleDeleteDocument = async () => {
-    if (!selectedDocument) return;
+    if (!selectedDocument || deletingDocument) return;
+    setDeletingDocument(true);
 
     try {
       const result = await deleteProjectDocument(selectedDocument.id, selectedDocument.source);
@@ -78,6 +81,7 @@ export default function Documents({
       console.error('Ошибка удаления документа:', error);
       alert('Ошибка удаления документа');
     } finally {
+      setDeletingDocument(false);
       setShowDeleteConfirm(false);
       setSelectedDocument(null);
     }
@@ -306,39 +310,17 @@ export default function Documents({
         </div>
       )}
 
-      {/* Модальное окно подтверждения удаления */}
       {showDeleteConfirm && selectedDocument && (
-        <div className="fixed inset-0 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4 shadow-2xl">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4">
-              Удалить файл?
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Вы действительно хотите удалить файл{' '}
-              <span className="font-medium">
-                {selectedDocument.originalName}
-              </span>
-              ? Это действие нельзя отменить.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setSelectedDocument(null);
-                }}
-                className="px-4 py-2 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors cursor-pointer"
-              >
-                Отмена
-              </button>
-              <button
-                onClick={handleDeleteDocument}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors cursor-pointer"
-              >
-                Удалить
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Удалить файл?"
+          message={"Файл «" + selectedDocument.originalName + "» будет удалён без возможности восстановления."}
+          pending={deletingDocument}
+          onCancel={() => {
+            setShowDeleteConfirm(false);
+            setSelectedDocument(null);
+          }}
+          onConfirm={handleDeleteDocument}
+        />
       )}
     </div>
   );

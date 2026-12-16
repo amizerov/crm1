@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState, useEffect } from 'react';
 import { 
   getProjectSecrets, 
@@ -161,8 +162,10 @@ export default function Secrets({ projectId }: SecretsProps) {
     }
   };
 
+  const requestConfirmation = useConfirmation();
+
   const handleDeleteSecret = async (secretId: number) => {
-    if (!confirm('Вы уверены, что хотите удалить этот секрет?')) {
+    if (!await requestConfirmation({ title: 'Удалить секрет?' })) {
       return;
     }
 

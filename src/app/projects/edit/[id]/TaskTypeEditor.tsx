@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { TaskType } from '../../actions/taskTypeActions';
@@ -98,8 +99,10 @@ export default function ProjectTaskTypeEditor({ projectId, initialTaskTypes }: P
   };
 
   // Удалить тип задач
+  const requestConfirmation = useConfirmation();
+
   const handleDelete = async (id: number) => {
-    if (!confirm('Вы уверены, что хотите удалить этот тип задач?')) return;
+    if (!await requestConfirmation({ title: 'Удалить тип задач?' })) return;
 
     setIsSaving(true);
 

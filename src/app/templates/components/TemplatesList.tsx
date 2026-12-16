@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Template } from '../actions/getTemplates';
@@ -13,10 +14,13 @@ export default function TemplatesList({ templates }: TemplatesListProps) {
   const router = useRouter();
   const [deleting, setDeleting] = useState<number | null>(null);
 
+  const requestConfirmation = useConfirmation();
+
   const handleDelete = async (templateId: number, templName: string) => {
-    if (!confirm(`Удалить шаблон "${templName}" и все его шаги?`)) {
-      return;
-    }
+    if (!await requestConfirmation({
+      title: 'Удалить шаблон «' + templName + '»?',
+      message: 'Все шаги шаблона будут удалены.',
+    })) return;
 
     setDeleting(templateId);
     const result = await deleteTemplate(templateId);

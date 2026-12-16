@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useMemo, useState, useTransition, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { StatusTask } from '@/app/projects/actions/statusActions';
@@ -90,6 +91,7 @@ export default function TaskGanttDiagram({
   onTaskDeleted,
   currentUserId
 }: TaskGanttDiagramProps) {
+  const requestConfirmation = useConfirmation();
   const [isUpdating, startTransition] = useTransition();
   const [viewMode, setViewMode] = useState<ViewMode>(ViewMode.Day);
   const [availableHeight, setAvailableHeight] = useState(0);
@@ -478,7 +480,7 @@ export default function TaskGanttDiagram({
           }}
           onDelete={async (task) => {
             const taskId = parseInt(task.id);
-            const confirmed = confirm(`Удалить задачу "${task.name}"?`);
+            const confirmed = await requestConfirmation({ title: 'Удалить задачу?', message: task.name });
             
             if (!confirmed) return false;
             
