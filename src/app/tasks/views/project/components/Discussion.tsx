@@ -175,8 +175,8 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
       console.warn('Project discussion SSE error', { projectId, event });
     };
     const handlePresence = (event: MessageEvent<string>) => {
-      const { onlineUserIds } = JSON.parse(event.data) as { onlineUserIds: number[] };
-      setOnlineUsers(new Set(onlineUserIds));
+      const { onlineUserIds } = JSON.parse(event.data) as { onlineUserIds: number[] | null };
+      setOnlineUsers(onlineUserIds ? new Set(onlineUserIds) : null);
     };
     const handleTyping = (event: MessageEvent<string>) => {
       const { userId, name, typing: active } = JSON.parse(event.data);

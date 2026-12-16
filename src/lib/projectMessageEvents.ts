@@ -1,48 +1,34 @@
 export type ProjectMessageEvent = { projectId: number; at: string } & (
   { type: 'messages-changed' } |
-  { type: 'typing'; userId: number; name: string; typing: boolean } |
-  { type: 'presence'; onlineUserIds: number[] }
+  { type: 'typing'; userId: number; name: string; typing: boolean }
 );
 
 type ProjectMessageSubscriber = (event: ProjectMessageEvent) => void;
 
 const globalProjectMessageEvents = globalThis as typeof globalThis & {
-  projectChatSubscribers?: Map<number, Map<ProjectMessageSubscriber, number>>;
+  projectMessageStreamSubscribers?: Map<number, Set<ProjectMessageSubscriber>>;
 };
 
 const subscribers =
-  globalProjectMessageEvents.projectChatSubscribers ??
-  new Map<number, Map<ProjectMessageSubscriber, number>>();
+  globalProjectMessageEvents.projectMessageStreamSubscribers ??
+  new Map<number, Set<ProjectMessageSubscriber>>();
 
-globalProjectMessageEvents.projectChatSubscribers = subscribers;
+globalProjectMessageEvents.projectMessageStreamSubscribers = subscribers;
 
 export function subscribeProjectMessages(
   projectId: number,
-  userId: number,
   subscriber: ProjectMessageSubscriber
 ) {
-  const projectSubscribers = subscribers.get(projectId) ?? new Map<ProjectMessageSubscriber, number>();
-  projectSubscribers.set(subscriber, userId);
+  const projectSubscribers = subscribers.get(projectId) ?? new Set<ProjectMessageSubscriber>();
+  projectSubscribers.add(subscriber);
   subscribers.set(projectId, projectSubscribers);
-  publishPresence(projectId, projectSubscribers);
 
   return () => {
     if (!projectSubscribers.delete(subscriber)) return;
     if (projectSubscribers.size === 0) {
       subscribers.delete(projectId);
-    } else {
-      publishPresence(projectId, projectSubscribers);
     }
   };
-}
-
-function publishPresence(projectId: number, projectSubscribers: Map<ProjectMessageSubscriber, number>) {
-  publish({
-    projectId,
-    type: 'presence',
-    onlineUserIds: [...new Set(projectSubscribers.values())],
-    at: new Date().toISOString(),
-  });
 }
 
 export function notifyProjectMessagesChanged(projectId: number) {
@@ -60,7 +46,7 @@ function publish(event: ProjectMessageEvent) {
     return;
   }
 
-  for (const subscriber of [...projectSubscribers.keys()]) {
+  for (const subscriber of [...projectSubscribers]) {
     subscriber(event);
   }
 }

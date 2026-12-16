@@ -132,6 +132,7 @@ test('typing events require project access and use the authenticated identity', 
   const { GET, POST } = load('src/app/api/projects/[id]/messages/stream/route.ts', {
     '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: 5, nicName: 'Member' }) },
     '@/app/tasks/views/project/projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
+    '@/lib/projectChatPresence': {},
     '@/db/connect': { query: async (statement, params) => {
       assert.match(statement, /e\.companyId = p\.companyId/);
       assert.deepEqual(params, { projectId: 7, userId: 5 });
@@ -155,18 +156,39 @@ test('typing events require project access and use the authenticated identity', 
   assert.deepEqual(events, [[7, 5, 'Member', true]]);
 });
 
-test('chat presence is scoped to the project and lasts until the last tab closes', async () => {
-  let userId = 1;
-  const { GET } = load('src/app/api/projects/[id]/messages/stream/route.ts', {
-    '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: userId }) },
-    '@/app/tasks/views/project/projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
-    '@/db/connect': { query: async () => [{ id: 7 }] },
-    '@/lib/projectMessageEvents': load('src/lib/projectMessageEvents.ts'),
-  });
+test('independent chat servers share presence, scoped by project and connection', { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const rows = new Map();
+  const access = load('src/app/tasks/views/project/projectAccess.ts');
+  const query = async (statement, { projectId, connectionId, userId }) => {
+    if (statement.includes('INSERT INTO dbo.ProjectChatPresence')) {
+      assert.match(statement, /DATEADD\(SECOND, 45, @now\)/);
+      assert.match(statement, /WHERE projectId = @projectId AND expiresAt > @now/);
+      rows.set(connectionId, { projectId, userId });
+      return [...new Set([...rows.values()].filter(row => row.projectId === projectId).map(row => row.userId))]
+        .sort((a, b) => a - b).map(id => ({ userId: id }));
+    }
+    if (statement.includes('DELETE FROM dbo.ProjectChatPresence')) {
+      rows.delete(connectionId);
+      return [];
+    }
+    return [{ id: projectId }];
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
   const connections = [];
   const decoder = new TextDecoder();
-  async function connect(projectId) {
-    const request = new Request(`http://localhost/api/projects/${projectId}/messages/stream`);
+  async function connect(host, projectId, userId) {
+    const { GET } = load('src/app/api/projects/[id]/messages/stream/route.ts', {
+      '@/app/(auth)/actions/login': { getCurrentUser: async () => ({ id: userId }) },
+      '@/app/tasks/views/project/projectAccess': access,
+      '@/db/connect': { query },
+      '@/lib/projectChatPresence': load('src/lib/projectChatPresence.ts', {
+        '@/db/connect': { query },
+        '@/app/tasks/views/project/projectAccess': access,
+      }),
+      '@/lib/projectMessageEvents': { subscribeProjectMessages: () => () => {} },
+    });
+    const request = new Request(`http://${host}/api/projects/${projectId}/messages/stream`);
     const response = await GET(request);
     const reader = response.body.getReader();
     connections.push(reader);
@@ -179,27 +201,33 @@ test('chat presence is scoped to the project and lasts until the last tab closes
     assert.equal(event, 'event: presence');
     return JSON.parse(data.slice('data: '.length)).onlineUserIds;
   }
+  async function tick(reader) {
+    await flush();
+    t.mock.timers.tick(12000);
+    assert.match(decoder.decode((await reader.read()).value), /keep-alive/);
+    return online(reader);
+  }
 
   try {
-    const first = await connect(7);
+    const first = await connect('localhost', 7, 1);
     assert.deepEqual(await online(first), [1]);
-    userId = 2;
-    const second = await connect(7);
-    assert.deepEqual(await online(first), [1, 2]);
+    const second = await connect('crm.example', 7, 2);
     assert.deepEqual(await online(second), [1, 2]);
-    const secondTab = await connect(7);
-    assert.deepEqual(await online(first), [1, 2]);
+    assert.deepEqual(await tick(first), [1, 2]);
+    const secondTab = await connect('crm.example', 7, 2);
+    assert.deepEqual(await online(secondTab), [1, 2]);
     await second.cancel();
-    assert.deepEqual(await online(first), [1, 2]);
+    assert.deepEqual(await tick(first), [1, 2]);
 
-    userId = 3;
-    const anotherProject = await connect(8);
+    const anotherProject = await connect('crm.example', 8, 3);
     assert.deepEqual(await online(anotherProject), [3]);
     await secondTab.cancel();
-    assert.deepEqual(await online(first), [1]);
+    assert.deepEqual(await tick(first), [1]);
   } finally {
     await Promise.all(connections.map(reader => reader.cancel()));
+    await flush();
   }
+  assert.equal(rows.size, 0);
 });
 
 test('project roster returns only approved members and their display names', async () => {

@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 import { projectAccessCondition } from '@/app/tasks/views/project/projectAccess';
+import { refreshProjectChatPresence, removeProjectChatPresence } from '@/lib/projectChatPresence';
 import {
   notifyProjectMessagesChanged,
   notifyProjectTyping,
@@ -41,28 +43,66 @@ export async function GET(request: Request) {
   if (!await canAccessProject(projectId, currentUser.id)) return new Response(null, { status: 404 });
 
   const encoder = new TextEncoder();
+  const connectionId = randomUUID();
   let cleanup: () => void = () => {};
 
   const stream = new ReadableStream({
     start(controller) {
+      let closed = false;
+      let pending: Promise<void> | undefined;
+      let presenceFailed = false;
+
       controller.enqueue(encoder.encode(formatEvent('connected', { projectId })));
-      const unsubscribe = subscribeProjectMessages(projectId, currentUser.id, event => {
+      const unsubscribe = subscribeProjectMessages(projectId, event => {
         controller.enqueue(encoder.encode(formatEvent(event.type, event)));
       });
+
+      const refreshPresence = () => {
+        if (closed || pending) return;
+        pending = refreshProjectChatPresence(projectId, currentUser.id, connectionId)
+          .then(onlineUserIds => {
+            if (closed) return;
+            presenceFailed = false;
+            if (!onlineUserIds.includes(currentUser.id)) {
+              abort();
+              return;
+            }
+            controller.enqueue(encoder.encode(formatEvent('presence', { onlineUserIds })));
+          })
+          .catch(error => {
+            if (closed || presenceFailed) return;
+            presenceFailed = true;
+            console.error('Ошибка обновления статусов обсуждения:', error);
+            controller.enqueue(encoder.encode(formatEvent('presence', { onlineUserIds: null })));
+          })
+          .finally(() => { pending = undefined; });
+      };
+
       const heartbeatId = setInterval(() => {
         controller.enqueue(encoder.encode(': keep-alive\n\n'));
-      }, 25000);
+        refreshPresence();
+      }, 12000);
       const abort = () => {
         cleanup();
         controller.close();
       };
       cleanup = () => {
+        if (closed) return;
+        closed = true;
         unsubscribe();
         clearInterval(heartbeatId);
         request.signal.removeEventListener('abort', abort);
+        void Promise.resolve(pending)
+          .then(() => removeProjectChatPresence(projectId, connectionId))
+          .catch(error => {
+            if (!presenceFailed) console.error('Ошибка закрытия статуса обсуждения:', error);
+          });
       };
       if (request.signal.aborted) abort();
-      else request.signal.addEventListener('abort', abort, { once: true });
+      else {
+        request.signal.addEventListener('abort', abort, { once: true });
+        refreshPresence();
+      }
     },
     cancel() {
       cleanup();
