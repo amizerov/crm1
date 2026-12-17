@@ -1,5 +1,7 @@
 'use server'
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
+import { taskAccessCondition } from '../taskAccess';
+import { getCurrentUser } from '@/app/(auth)/actions/login';
 
 import { query } from '@/db/connect'
 import { redirect } from 'next/navigation'
@@ -115,6 +117,8 @@ async function updateSubtasksCompany(parentId: number, companyId: number | null)
 export async function getTaskById(id: number) {
   await requireApprovedUser();
   try {
+    const user = await getCurrentUser();
+    if (!user) return null;
     const results = await query(`
       SELECT 
         t.id,
@@ -138,9 +142,9 @@ export async function getTaskById(id: number) {
       LEFT JOIN Priority p ON t.priorityId = p.id
       LEFT JOIN Employee e ON t.executorId = e.id
       LEFT JOIN [Users] u ON t.executorId = u.id
-      WHERE t.id = @id
+      WHERE t.id = @id AND ${taskAccessCondition('@actorId')}
     `, {
-      id: id
+      id, actorId: user.id
     })
 
     return results[0] || null

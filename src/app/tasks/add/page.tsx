@@ -1,9 +1,8 @@
-import { addTask } from '../actions/addTask'
-import { getTaskStatuses } from '@/app/tasks/actions/getTaskStatuses'
 import { getPriorities } from '@/app/tasks/actions/getPriorities'
-import { getEmployees, type Employee } from '@/app/employees/actions/actions'
-import { getTasksForParentSelection } from '@/app/tasks/actions/getTasks'
+import { getAllTasks } from '@/app/tasks/actions/getTasks'
 import { getUserCompanies } from '@/app/tasks/actions/getUserCompanies'
+import { getProjectsByCompanyForFilter } from '../actions/getProjects'
+import NoProjectAccess from '../views/components/NoProjectAccess'
 import AddTaskForm from '../components/AddTaskForm'
 
 interface AddTaskPageProps {
@@ -14,27 +13,30 @@ export default async function AddTaskPage({ searchParams }: AddTaskPageProps) {
   const params = await searchParams
   const preselectedParentId = params.parentId ? parseInt(params.parentId) : undefined
   
-  const [statuses, priorities, employees, parentTasks, userCompanies] = await Promise.all([
-    getTaskStatuses(),
-    getPriorities(),
-    getEmployees(),
-    getTasksForParentSelection(),
-    getUserCompanies()
-  ])
+  const userCompanies = await getUserCompanies()
+  const companiesWithProjects = await Promise.all(userCompanies.map(async company => ({
+    ...company,
+    projects: await getProjectsByCompanyForFilter(company.id)
+  })))
+  const availableCompanies = companiesWithProjects.filter(company => company.projects.length > 0)
+  if (!availableCompanies.length) {
+    const company = userCompanies.find(item => item.isOwner) ?? userCompanies[0]
+    return <NoProjectAccess companyName={company?.companyName} isOwner={company?.isOwner} />
+  }
 
-  // Преобразуем parentTasks в нужный формат
-  const formattedParentTasks = parentTasks.map(task => ({
+  const [priorities, tasks] = await Promise.all([getPriorities(), getAllTasks()])
+  const projectIds = new Set(availableCompanies.flatMap(company => company.projects.map(project => project.id)))
+  const parentTasks = tasks.flatMap(task => task.projectId && projectIds.has(task.projectId) ? [{
     id: task.id,
-    name: task.taskName
-  }))
+    name: task.taskName,
+    projectId: task.projectId
+  }] : [])
 
   return (
     <AddTaskForm
-      statuses={statuses}
       priorities={priorities}
-      initialEmployees={employees}
-      parentTasks={formattedParentTasks}
-      userCompanies={userCompanies}
+      parentTasks={parentTasks}
+      userCompanies={availableCompanies}
       preselectedParentId={preselectedParentId}
     />
   )

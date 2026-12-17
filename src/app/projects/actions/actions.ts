@@ -4,6 +4,8 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { query } from '@/db/connect';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { getProjectDetails } from '@/app/tasks/views/project/actions/getDetails';
+import { projectAccessCondition } from '@/app/tasks/views/project/projectAccess';
 
 export interface Project {
   id: number;
@@ -18,54 +20,8 @@ export interface Project {
   dtu?: string;
 }
 
-// Получение проектов компаний текущего пользователя
 export async function getProjects() {
-  await requireApprovedUser();
-  try {
-    const currentUser = await getCurrentUser();
-    
-    if (!currentUser) {
-      return [];
-    }
-
-    const result = await query(`
-      SELECT 
-        p.id,
-        p.projectName,
-        p.description,
-        p.companyId,
-        p.userId,
-        c.companyName,
-        u.nicName as userNicName,
-        u.fullName as userFullName,
-        p.dtc,
-        p.dtu
-      FROM Project p
-      LEFT JOIN Company c ON p.companyId = c.id
-      LEFT JOIN [Users] u ON p.userId = u.id
-      WHERE p.companyId IN (
-        -- Получаем компании, где текущий пользователь является сотрудником или владельцем
-        SELECT DISTINCT companyId 
-        FROM Employee 
-        WHERE userId = @userId
-        
-        UNION
-        
-        SELECT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      )
-      ORDER BY p.dtc DESC
-    `, {
-      userId: currentUser.id
-    });
-
-    const projects = (result as any).recordset || result;
-    return projects;
-  } catch (error) {
-    console.error('Ошибка при получении проектов:', error);
-    return [];
-  }
+  return getProjectsByCompany();
 }
 
 // Получение проектов по компании
@@ -78,11 +34,6 @@ export async function getProjectsByCompany(companyId?: number) {
       return [];
     }
 
-    // Если companyId не указан, возвращаем все проекты
-    if (!companyId) {
-      return await getProjects();
-    }
-
     const result = await query(`
       SELECT 
         p.id,
@@ -98,22 +49,11 @@ export async function getProjectsByCompany(companyId?: number) {
       FROM Project p
       LEFT JOIN Company c ON p.companyId = c.id
       LEFT JOIN [Users] u ON p.userId = u.id
-      WHERE p.companyId = @companyId
-        AND p.companyId IN (
-          -- Проверяем доступ к компании
-          SELECT DISTINCT companyId 
-          FROM Employee 
-          WHERE userId = @userId
-          
-          UNION
-          
-          SELECT id 
-          FROM Company 
-          WHERE ownerId = @userId
-        )
+      WHERE (@companyId IS NULL OR p.companyId = @companyId)
+        AND ${projectAccessCondition('@userId')}
       ORDER BY p.dtc DESC
     `, {
-      companyId,
+      companyId: companyId || null,
       userId: currentUser.id
     });
 
@@ -203,56 +143,7 @@ export async function getCompanies() {
 
 // Получение проекта по ID
 export async function getProjectById(id: number): Promise<Project | null> {
-  await requireApprovedUser();
-  try {
-    const currentUser = await getCurrentUser();
-    
-    if (!currentUser) {
-      return null;
-    }
-
-    const result = await query(`
-      SELECT 
-        p.id,
-        p.projectName,
-        p.description,
-        p.companyId,
-        p.userId,
-        c.companyName,
-        u.nicName as userNicName,
-        u.fullName as userFullName,
-        p.dtc,
-        p.dtu
-      FROM Project p
-      LEFT JOIN Company c ON p.companyId = c.id
-      LEFT JOIN [Users] u ON p.userId = u.id
-      WHERE p.id = @id
-        AND p.companyId IN (
-          SELECT DISTINCT companyId 
-          FROM Employee 
-          WHERE userId = @userId
-          
-          UNION
-          
-          SELECT id 
-          FROM Company 
-          WHERE ownerId = @userId
-        )
-    `, {
-      id,
-      userId: currentUser.id
-    });
-
-    const projects = (result as any).recordset || result;
-    if (projects.length === 0) {
-      return null;
-    }
-
-    return projects[0] as Project;
-  } catch (error) {
-    console.error('Ошибка при получении проекта:', error);
-    return null;
-  }
+  return getProjectDetails(id);
 }
 
 // Добавление проекта

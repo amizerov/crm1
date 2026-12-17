@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import sql from 'mssql';
 import { getConnection } from '@/db/connect';
 import { getSession } from '@/lib/session';
+import { projectAccessCondition } from '../projectAccess';
 
 export interface ProjectSecret {
   id: number;
@@ -74,6 +75,7 @@ export async function getProjectSecrets(projectId: number): Promise<ProjectSecre
     
     const result = await pool.request()
       .input('projectId', sql.Int, projectId)
+      .input('userId', sql.Int, session.userId)
       .query(`
         SELECT 
           ps.id,
@@ -86,8 +88,9 @@ export async function getProjectSecrets(projectId: number): Promise<ProjectSecre
           ps.updated_at,
           COALESCE(u.NicName, u.FullName, 'Неизвестный') as creator_name
         FROM ProjectSecrets ps
+        JOIN Project p ON p.id = ps.project_id
         LEFT JOIN Users u ON ps.created_by = u.id
-        WHERE ps.project_id = @projectId
+        WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
         ORDER BY ps.[key]
       `);
 

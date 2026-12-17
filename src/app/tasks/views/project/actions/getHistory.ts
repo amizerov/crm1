@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 import type { TaskHistoryItem } from '../../inbox/actions/getTasksHistory';
+import { projectAccessCondition } from '../projectAccess';
 
 export async function getProjectHistory(projectId: number, limit = 200): Promise<TaskHistoryItem[]> {
   await requireApprovedUser();
@@ -32,19 +33,19 @@ export async function getProjectHistory(projectId: number, limit = 200): Promise
         e.userId as executorUserId,
         e.Name as executorName,
         t.priorityId,
-        p.priority as priorityName,
-        proj.projectName,
+        priority.priority as priorityName,
+        p.projectName,
         t.dtc as createdAt
       FROM TaskHistory th
       INNER JOIN Task t ON th.taskId = t.id
       LEFT JOIN [Users] u ON th.userId = u.id
       LEFT JOIN StatusTask st ON t.statusId = st.id
       LEFT JOIN Employee e ON t.executorId = e.id
-      LEFT JOIN Priority p ON t.priorityId = p.id
-      LEFT JOIN Project proj ON t.projectId = proj.id
-      WHERE t.projectId = @projectId
+      LEFT JOIN Priority priority ON t.priorityId = priority.id
+      JOIN Project p ON p.id = t.projectId AND p.companyId = t.companyId
+      WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
       ORDER BY th.dtc DESC
-    `, { projectId, limit });
+    `, { projectId, limit, userId: currentUser.id });
 
     return result || [];
   } catch (error) {

@@ -17,10 +17,10 @@ export async function checkEmployeesAvailability() {
   }
 
   try {
-    // Проверяем наличие компаний своих или с доступом в качестве сотрудника
+    // Управлять сотрудниками может владелец компании.
     const companies = await query(`
         SELECT COUNT(*) as count FROM Company 
-        where ownerId = @userId OR id IN (SELECT companyId FROM Employee WHERE userId = @userId)
+        WHERE ownerId = @userId
     `, { userId: currentUser.id });
 
     if (companies[0].count === 0) {

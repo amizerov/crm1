@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { notify } from '@/lib/notifications';
 import { addTask } from '../actions/addTask';
-import EmployeeSelector from './EmployeeSelector';
-import BackButton from '@/components/ButtonBack';
+import { getProjectExecutors } from '../actions/getProjectExecutors';
+import { getTaskStatuses } from '../actions/getTaskStatuses';
 
 interface Employee {
   id: number;
@@ -25,42 +27,74 @@ interface Priority {
 interface Task {
   id: number;
   name: string;
+  projectId: number;
 }
 
 interface UserCompany {
   id: number;
   companyName: string;
   isOwner: boolean;
+  projects: { id: number; projectName: string }[];
 }
 
 interface AddTaskFormProps {
-  statuses: Status[];
   priorities: Priority[];
-  initialEmployees: Employee[];
   parentTasks: Task[];
   userCompanies: UserCompany[];
   preselectedParentId?: number;
 }
 
 export default function AddTaskForm({
-  statuses,
   priorities,
-  initialEmployees,
   parentTasks,
   userCompanies,
   preselectedParentId
 }: AddTaskFormProps) {
-  const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null);
+  const router = useRouter();
+  const preselectedParent = parentTasks.find(task => task.id === preselectedParentId);
+  const initialCompany = userCompanies.find(company => company.projects.some(project => project.id === preselectedParent?.projectId))
+    ?? userCompanies[0];
+  const [selectedCompanyId, setSelectedCompanyId] = useState(initialCompany.id);
+  const [projectId, setProjectId] = useState(preselectedParent?.projectId ?? initialCompany.projects[0].id);
+  const [parentId, setParentId] = useState(preselectedParent?.id ?? 0);
+  const [projectOptions, setProjectOptions] = useState<{ projectId: number; statuses: Status[]; employees: Employee[] }>();
   const [isPending, startTransition] = useTransition();
+  const companyProjects = userCompanies.find(company => company.id === selectedCompanyId)?.projects ?? [];
+  const options = projectOptions?.projectId === projectId ? projectOptions : undefined;
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getTaskStatuses(projectId), getProjectExecutors(projectId)])
+      .then(([statuses, employees]) => {
+        if (active) setProjectOptions({ projectId, statuses, employees });
+      })
+      .catch(() => {
+        if (active) notify('Не удалось загрузить параметры проекта');
+      });
+    return () => { active = false; };
+  }, [projectId]);
+
+  const selectProject = (id: number) => {
+    setProjectId(id);
+    setParentId(0);
+  };
 
   const handleCompanyChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = e.target.value;
-    setSelectedCompanyId(value === '' ? null : parseInt(value));
+    const company = userCompanies.find(item => item.id === Number(e.target.value));
+    if (!company) return;
+    setSelectedCompanyId(company.id);
+    selectProject(company.projects[0].id);
   };
 
   const handleSubmit = (formData: FormData) => {
     startTransition(async () => {
-      await addTask(formData);
+      try {
+        await addTask(formData);
+        notify('Задача создана', 'success');
+        router.push('/tasks/views');
+      } catch {
+        notify('Не удалось создать задачу. Проверьте проект, статус и исполнителя.');
+      }
     });
   };
 
@@ -70,7 +104,7 @@ export default function AddTaskForm({
         <h1 style={{ margin: 0, fontSize: 28, fontWeight: 'bold' }}>
           Создание новой задачи
         </h1>
-        {preselectedParentId && (
+        {Boolean(parentId) && (
           <span style={{ 
             padding: '4px 12px', 
             backgroundColor: '#e3f2fd', 
@@ -84,16 +118,12 @@ export default function AddTaskForm({
       </div>
 
       <form action={handleSubmit}>
-        {preselectedParentId && (
-          <input type="hidden" name="parentId" value={preselectedParentId} />
-        )}
-
         <div style={{ marginBottom: 16 }}>
           <label style={{ display: 'block', marginBottom: 5, fontWeight: 'bold' }}>
             Название задачи *
           </label>
           <input 
-            name="name" 
+            name="taskName"
             required 
             placeholder="Введите название задачи"
             style={{ width: '100%', padding: 10, border: '1px solid #ccc', borderRadius: 4 }}
@@ -105,11 +135,12 @@ export default function AddTaskForm({
             <label style={{ display: 'block', marginBottom: 5, fontWeight: 'bold' }}>
               Исполнитель
             </label>
-            <EmployeeSelector
-              companyId={selectedCompanyId}
-              initialEmployees={initialEmployees}
-              name="executorId"
-            />
+            <select key={projectId} name="executorId" disabled={!options} className="w-full rounded border border-gray-300 p-2 dark:border-gray-600 dark:bg-gray-800">
+              <option value="">Не назначен</option>
+              {options?.employees.map(employee => (
+                <option key={employee.id} value={employee.id}>{employee.displayName || employee.Name}</option>
+              ))}
+            </select>
           </div>
 
           <div style={{ flex: 1 }}>
@@ -118,11 +149,12 @@ export default function AddTaskForm({
             </label>
             <select 
               name="parentId" 
-              defaultValue={preselectedParentId || ''}
+              value={parentId || ''}
+              onChange={event => setParentId(Number(event.target.value))}
               style={{ width: '100%', padding: 10, border: '1px solid #ccc', borderRadius: 4 }}
             >
               <option value="">Корневая задача</option>
-              {parentTasks.map((task) => (
+              {parentTasks.filter(task => task.projectId === projectId).map((task) => (
                 <option key={task.id} value={task.id}>
                   {task.name}
                 </option>
@@ -137,10 +169,10 @@ export default function AddTaskForm({
           </label>
           <select 
             name="companyId" 
+            value={selectedCompanyId}
             onChange={handleCompanyChange}
             style={{ width: '100%', padding: 10, border: '1px solid #ccc', borderRadius: 4 }}
           >
-            <option value="">Личная задача</option>
             {userCompanies.map((company) => (
               <option key={company.id} value={company.id}>
                 {company.companyName}
@@ -148,10 +180,14 @@ export default function AddTaskForm({
               </option>
             ))}
           </select>
-          <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>
-            💡 Корпоративные задачи видны всем сотрудникам компании, личные - только вам
-          </div>
         </div>
+
+        <label className="mb-4 block font-bold">
+          Проект *
+          <select name="projectId" required value={projectId} onChange={event => selectProject(Number(event.target.value))} className="mt-1 block w-full rounded border border-gray-300 p-2 font-normal dark:border-gray-600 dark:bg-gray-800">
+            {companyProjects.map(project => <option key={project.id} value={project.id}>{project.projectName}</option>)}
+          </select>
+        </label>
 
         <div style={{ marginBottom: 16 }}>
           <label style={{ display: 'block', marginBottom: 5, fontWeight: 'bold' }}>
@@ -171,11 +207,13 @@ export default function AddTaskForm({
             </label>
             <select 
               name="statusId" 
+              key={projectId}
+              disabled={!options}
               required 
               style={{ width: '100%', padding: 10, border: '1px solid #ccc', borderRadius: 4 }}
             >
               <option value="">Выберите статус</option>
-              {statuses.map((status) => (
+              {options?.statuses.map((status) => (
                 <option key={status.id} value={status.id}>
                   {status.status}
                 </option>
@@ -228,7 +266,7 @@ export default function AddTaskForm({
         <div style={{ display: 'flex', gap: 10 }}>
           <button 
             type="submit" 
-            disabled={isPending}
+            disabled={isPending || !options?.statuses.length}
             className="btn-success"
             style={{ 
               padding: '12px 24px', 
@@ -242,12 +280,7 @@ export default function AddTaskForm({
           >
             {isPending ? 'Создание...' : 'Создать задачу'}
           </button>
-          <BackButton 
-            className="btn-secondary"
-            style={{ padding: '12px 24px', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', backgroundColor: '#6c757d' }}
-          >
-            Отмена
-          </BackButton>
+          <Link href="/tasks/views" className="btn-secondary rounded bg-gray-500 px-6 py-3 text-white">Отмена</Link>
         </div>
       </form>
     </div>

@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { getProjectDetails } from './getDetails';
 
 export interface ProjectImage {
   name: string;
@@ -16,9 +17,8 @@ export interface ProjectImage {
 export async function getProjectImages(projectId: number): Promise<{ success: boolean; images?: ProjectImage[]; message?: string }> {
   await requireApprovedUser();
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return { success: false, message: 'Не авторизован' };
+    if (!await getProjectDetails(projectId)) {
+      return { success: false, message: 'Проект недоступен' };
     }
 
     const imagesDir = path.join(process.cwd(), 'public', 'media', `p${projectId}`);

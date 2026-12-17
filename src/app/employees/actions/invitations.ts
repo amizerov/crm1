@@ -21,7 +21,7 @@ interface CreateInvitationParams {
 
 /**
  * Создать и отправить приглашение
- * Только партнёры компании (те, у кого есть запись в User_Company) могут приглашать других
+ * Приглашать сотрудников может владелец компании.
  */
 export async function createInvitation({ email, companyId, role }: CreateInvitationParams) {
   await requireApprovedUser();
@@ -31,15 +31,13 @@ export async function createInvitation({ email, companyId, role }: CreateInvitat
       return { error: 'Необходима авторизация' };
     }
 
-    // Проверяем права (пользователь должен быть партнёром этой компании)
-    // Партнёр = наличие записи в User_Company
-    const userCompanyCheck = await query(`
-      SELECT 1 FROM User_Company 
-      WHERE userId = @userId AND companyId = @companyId
+    const [company] = await query(`
+      SELECT companyName FROM Company
+      WHERE ownerId = @userId AND id = @companyId
     `, { userId: currentUser.id, companyId });
 
-    if (userCompanyCheck.length === 0) {
-      return { error: 'У вас нет доступа к этой компании. Только партнёры могут приглашать сотрудников.' };
+    if (!company) {
+      return { error: 'Приглашать сотрудников может только владелец компании' };
     }
 
     // Проверяем, не приглашён ли уже этот email
@@ -64,22 +62,15 @@ export async function createInvitation({ email, companyId, role }: CreateInvitat
       return { error: 'Этот пользователь уже является сотрудником компании' };
     }
 
-    // Получаем название компании
-    const companyInfo = await query(`
-      SELECT companyName FROM Company WHERE id = @companyId
-    `, { companyId });
-
-    if (companyInfo.length === 0) {
-      return { error: 'Компания не найдена' };
-    }
-
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 дней
 
     // Создаём приглашение
-    await query(`
+    const [result] = await query(`
       INSERT INTO Invitation (email, companyId, invitedByUserId, role, token, expiresAt)
-      VALUES (@email, @companyId, @invitedByUserId, @role, @token, @expiresAt)
+      SELECT @email, c.id, @invitedByUserId, @role, @token, @expiresAt FROM Company c
+      WHERE c.id = @companyId AND c.ownerId = @invitedByUserId;
+      SELECT @@ROWCOUNT AS affected;
     `, { 
       email, 
       companyId, 
@@ -88,10 +79,11 @@ export async function createInvitation({ email, companyId, role }: CreateInvitat
       token, 
       expiresAt 
     });
+    if (!result?.affected) return { error: 'Приглашать сотрудников может только владелец компании' };
 
     // Формируем и отправляем email
     const invitationUrl = `${process.env.NEXT_PUBLIC_APP_URL}/employees/acceptinvitation?token=${token}`;
-    const companyName = companyInfo[0].companyName;
+    const companyName = company.companyName;
     const inviterName = currentUser.nicName || currentUser.login;
 
     const roleText = role === 'Partner' ? 'партнёром' : 'сотрудником';

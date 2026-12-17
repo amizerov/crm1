@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
+import { taskAccessCondition } from '../taskAccess';
 
 type Task = {
   id: number;
@@ -399,13 +400,8 @@ function buildTaskHierarchy(tasks: any[]): Task[] {
 export async function getTasksForParentSelection(excludeTaskId?: number): Promise<{id: number, taskName: string, level: number}[]> {
   await requireApprovedUser();
   try {
-    let whereClause = '';
-    const params: any = {};
-    
-    if (excludeTaskId) {
-      whereClause = `WHERE t.id != @excludeTaskId`;
-      params.excludeTaskId = excludeTaskId;
-    }
+    const user = await getCurrentUser();
+    if (!user) return [];
     
     const allTasks = await query(`
       SELECT 
@@ -413,9 +409,10 @@ export async function getTasksForParentSelection(excludeTaskId?: number): Promis
         t.parentId,
         t.taskName
       FROM Task t
-      ${whereClause}
+      WHERE (@excludeTaskId IS NULL OR t.id != @excludeTaskId)
+        AND ${taskAccessCondition('@actorId')}
       ORDER BY t.taskName
-    `, params);
+    `, { actorId: user.id, excludeTaskId: excludeTaskId ?? null });
 
     // Построим иерархию в JavaScript
     const taskMap = new Map();

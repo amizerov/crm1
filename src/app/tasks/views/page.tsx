@@ -1,8 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
-import { getTasks } from '../actions/getTasks';
 import { getUserCompanies } from '../actions/getUserCompanies';
-import { getTaskStatuses } from '../actions/getTaskStatuses';
 import { getTasksHistory, getUnreadHistoryCount, getTasksStatsMap } from './inbox/actions/getTasksHistory';
 import { query } from '@/db/connect';
 import TaskViewLayout from './TaskViewLayout';
@@ -114,10 +112,8 @@ export default async function TasksPage() {
   }
 
   // Если все проверки пройдены - загружаем данные для задач
-  const [initialTasks, userCompanies, statuses, tasksHistory, unreadCount, currentEmployees] = await Promise.all([
-    getTasks(),
+  const [userCompanies, tasksHistory, unreadCount, currentEmployees] = await Promise.all([
     getUserCompanies(),
-    getTaskStatuses(),
     getTasksHistory(),
     getUnreadHistoryCount(),
     query('SELECT id FROM Employee WHERE userId = @userId', { userId: currentUser.id })
@@ -131,9 +127,7 @@ export default async function TasksPage() {
   return (
     <TaskViewLayout
       helpContent={helpContent}
-      initialTasks={initialTasks}
       userCompanies={userCompanies}
-      statuses={statuses}
       currentUserId={currentUser.id}
       currentUserName={currentUser.nicName || currentUser.fullName || currentUser.login || 'Пользователь'}
       currentEmployeeIds={currentEmployees.map(employee => Number(employee.id))}

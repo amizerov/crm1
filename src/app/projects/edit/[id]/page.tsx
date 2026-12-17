@@ -7,6 +7,7 @@ import { getTemplates } from '@/app/templates/actions/getTemplates';
 import ButtonBack from '@/components/ButtonBack';
 import ProjectEditTabs from './ProjectEditTabs';
 import { getProjectAccessEmployees } from './actions';
+import { getCompanies as getOwnedCompanies } from '@/app/employees/actions/actions';
 
 interface EditProjectPageProps {
   params: Promise<{ id: string }>;
@@ -25,18 +26,20 @@ export default async function EditProjectPage({ params }: EditProjectPageProps) 
     redirect('/projects');
   }
 
-  const [project, companies, statuses, templates, accessEmployees, taskTypes] = await Promise.all([
-    getProjectById(projectId),
-    getCompanies(),
-    getProjectStatuses(projectId),
-    getTemplates(),
-    getProjectAccessEmployees(projectId),
-    getProjectTaskTypes(projectId)
-  ]);
-
+  const project = await getProjectById(projectId);
   if (!project) {
     redirect('/projects');
   }
+
+  const [companies, statuses, templates, ownedCompanies, taskTypes] = await Promise.all([
+    getCompanies(),
+    getProjectStatuses(projectId),
+    getTemplates(),
+    getOwnedCompanies(),
+    getProjectTaskTypes(projectId)
+  ]);
+  const canManageAccess = ownedCompanies.some(company => company.id === project.companyId);
+  const accessEmployees = canManageAccess ? await getProjectAccessEmployees(projectId) : [];
 
   return (
     <div className="mx-auto max-w-[900px] py-5">
@@ -59,6 +62,7 @@ export default async function EditProjectPage({ params }: EditProjectPageProps) 
         taskTypes={taskTypes}
         templates={templates}
         accessEmployees={accessEmployees}
+        canManageAccess={canManageAccess}
       />
     </div>
   );

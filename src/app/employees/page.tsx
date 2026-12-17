@@ -31,7 +31,9 @@ export default function EmployeesPage() {
       setCompanies(userCompanies);
 
       // Определяем какую компанию использовать для загрузки сотрудников
-      let targetCompanyId = user.companyId; // fallback значение
+      let targetCompanyId = userCompanies.some(company => company.id === user.companyId)
+        ? Number(user.companyId)
+        : userCompanies.length === 1 ? userCompanies[0].id : 0;
       
       // Проверяем localStorage (приоритет)
       const savedCompanyId = localStorage.getItem('selectedCompanyId');
@@ -46,7 +48,7 @@ export default function EmployeesPage() {
       setSelectedCompanyId(targetCompanyId);
 
       // Загружаем сотрудников для выбранной компании
-      const initialEmployees = await getEmployeesByCompany(targetCompanyId === 0 ? undefined : targetCompanyId);
+      const initialEmployees = userCompanies.length ? await getEmployeesByCompany(targetCompanyId || undefined) : [];
       setEmployees(initialEmployees);
       
       // Завершаем начальную загрузку
@@ -69,6 +71,17 @@ export default function EmployeesPage() {
 
   if (!currentUser || isInitialLoading) {
     return <LoadingCEP message="Загрузка сотрудников..." />;
+  }
+
+  if (!companies.length) {
+    return (
+      <section className="mx-auto max-w-xl rounded-lg border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-800">
+        <h1 className="text-xl font-semibold">Сотрудники</h1>
+        <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          Список сотрудников доступен владельцу компании.
+        </p>
+      </section>
+    );
   }
 
   return (

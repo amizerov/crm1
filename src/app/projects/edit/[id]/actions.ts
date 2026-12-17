@@ -82,19 +82,11 @@ export async function getProjectAccessEmployees(projectId: number): Promise<Proj
         END as displayName,
         CASE WHEN pe.id IS NULL THEN CAST(0 AS bit) ELSE CAST(1 AS bit) END as hasAccess
       FROM Project p
+      JOIN Company c ON c.id = p.companyId AND c.ownerId = @userId
       INNER JOIN Employee e ON e.companyId = p.companyId
       LEFT JOIN [Users] u ON e.userId = u.id
       LEFT JOIN Project_Employee pe ON pe.projectId = p.id AND pe.employeeId = e.id
       WHERE p.id = @projectId AND ISNULL(u.IsDeleted, 0) = 0
-        AND p.companyId IN (
-          SELECT DISTINCT companyId
-          FROM Employee
-          WHERE userId = @userId
-          UNION
-          SELECT DISTINCT id
-          FROM Company
-          WHERE ownerId = @userId
-        )
       ORDER BY e.Name
     `, {
       projectId,
@@ -125,60 +117,42 @@ export async function updateProjectAccess(
       return { success: false, error: 'Пользователь не авторизован' };
     }
 
-    const accessCheck = await query(`
-      SELECT p.id
-      FROM Project p
-      WHERE p.id = @projectId
-        AND p.companyId IN (
-          SELECT DISTINCT companyId
-          FROM Employee
-          WHERE userId = @userId
-          UNION
-          SELECT DISTINCT id
-          FROM Company
-          WHERE ownerId = @userId
-        )
-    `, {
-      projectId,
-      userId: currentUser.id,
-    });
+    const [result] = await query(`
+      SET XACT_ABORT ON;
+      BEGIN TRY
+        BEGIN TRANSACTION;
+        DECLARE @companyId INT;
+        SELECT @companyId = p.companyId
+        FROM Project p WITH (UPDLOCK, HOLDLOCK)
+        JOIN Company c WITH (HOLDLOCK) ON c.id = p.companyId AND c.ownerId = @userId
+        WHERE p.id = @projectId;
 
-    if (getRows(accessCheck).length === 0) {
-      return { success: false, error: 'Нет доступа к проекту' };
-    }
+        IF @companyId IS NOT NULL
+        BEGIN
+          DELETE pe FROM Project_Employee pe
+          WHERE pe.projectId = @projectId AND NOT EXISTS (
+            SELECT 1 FROM Employee e JOIN dbo.[Users] u ON u.id = e.userId
+            WHERE e.id = pe.employeeId AND u.IsDeleted = 1
+          );
+          INSERT INTO Project_Employee (projectId, employeeId, dtc)
+          SELECT @projectId, e.id, GETDATE()
+          FROM Employee e LEFT JOIN dbo.[Users] u ON u.id = e.userId
+          WHERE e.companyId = @companyId AND ISNULL(u.IsDeleted, 0) = 0
+            AND EXISTS (SELECT 1 FROM OPENJSON(@employeeIds) ids WHERE TRY_CONVERT(INT, ids.value) = e.id);
+        END;
 
-    const validEmployeesResult = await query(`
-      SELECT e.id
-      FROM Employee e
-      INNER JOIN Project p ON p.companyId = e.companyId
-      LEFT JOIN dbo.[Users] u ON u.id = e.userId
-      WHERE p.id = @projectId AND ISNULL(u.IsDeleted, 0) = 0
-    `, { projectId });
+        COMMIT TRANSACTION;
+        SELECT CAST(CASE WHEN @companyId IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS success;
+      END TRY
+      BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+      END CATCH;
+    `, { projectId, userId: currentUser.id, employeeIds: JSON.stringify(employeeIds) });
 
-    const validEmployeeIds = new Set(getRows(validEmployeesResult).map((employee: any) => Number(employee.id)));
-    const nextEmployeeIds = Array.from(new Set(employeeIds.map(Number)))
-      .filter((employeeId) => validEmployeeIds.has(employeeId));
-
-    await query(`
-      DELETE FROM Project_Employee
-      WHERE projectId = @projectId
-        AND NOT EXISTS (
-          SELECT 1 FROM Employee e JOIN dbo.[Users] u ON u.id = e.userId
-          WHERE e.id = Project_Employee.employeeId AND u.IsDeleted = 1
-        )
-    `, { projectId });
-
-    for (const employeeId of nextEmployeeIds) {
-      await query(`
-        INSERT INTO Project_Employee (projectId, employeeId, dtc)
-        VALUES (@projectId, @employeeId, GETDATE())
-      `, {
-        projectId,
-        employeeId,
-      });
-    }
-
-    return { success: true };
+    return result?.success
+      ? { success: true }
+      : { success: false, error: 'Управлять доступом к проекту может только владелец компании' };
   } catch (error) {
     console.error('Ошибка при обновлении доступов проекта:', error);
     return { success: false, error: 'Не удалось обновить доступы проекта' };

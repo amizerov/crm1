@@ -36,26 +36,15 @@ export async function deleteEmployee(id: number) {
       throw new Error('Пользователь не авторизован');
     }
 
-    // Проверим, что сотрудник принадлежит к компании пользователя
-    const employeeCheck = await query(`
-      SELECT e.id 
-      FROM Employee e
-      WHERE e.id = @id AND e.companyId IN (
-        SELECT DISTINCT companyId 
-        FROM Employee 
-        WHERE userId = @userId
-        UNION
-        SELECT DISTINCT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      )
+    const [result] = await query(`
+      DELETE e FROM Employee e JOIN Company c ON c.id = e.companyId
+      WHERE e.id = @id AND c.ownerId = @userId;
+      SELECT @@ROWCOUNT AS affected;
     `, { id, userId: currentUser.id });
 
-    if (employeeCheck.length === 0) {
-      throw new Error('У вас нет доступа к этому сотруднику');
+    if (!result?.affected) {
+      return { success: false, error: 'Удалять карточки сотрудников может только владелец компании' };
     }
-
-    await query('DELETE FROM Employee WHERE id = @id', { id });
   } catch (error) {
     console.error('Ошибка в deleteEmployee:', error);
     throw new Error('Не удалось удалить сотрудника');

@@ -11,10 +11,9 @@ export default async function AddEmployeePage() {
     redirect('/login');
   }
 
-  const [relatedUsers, companies] = await Promise.all([
-    getRelatedUsers(),
-    getCompanies()
-  ]);
+  const companies = await getCompanies();
+  if (!companies.length) redirect('/employees');
+  const relatedUsers = await getRelatedUsers();
 
   return (
     <FormPageLayout

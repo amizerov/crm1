@@ -19,6 +19,7 @@ interface ProjectEditTabsProps {
   taskTypes: TaskType[];
   templates: { id: number; templName: string }[];
   accessEmployees: ProjectAccessEmployee[];
+  canManageAccess: boolean;
 }
 
 const tabs: { id: ProjectEditTab; label: string }[] = [
@@ -35,13 +36,14 @@ export default function ProjectEditTabs({
   taskTypes,
   templates,
   accessEmployees,
+  canManageAccess,
 }: ProjectEditTabsProps) {
   const [activeTab, setActiveTab] = useState<ProjectEditTab>('main');
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap bg-gray-200 dark:bg-gray-700 rounded-lg p-1 w-fit">
-        {tabs.map((tab) => (
+        {tabs.filter(tab => tab.id !== 'access' || canManageAccess).map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -76,7 +78,7 @@ export default function ProjectEditTabs({
         />
       )}
 
-      {activeTab === 'access' && (
+      {canManageAccess && activeTab === 'access' && (
         <ProjectAccessEditor
           projectId={project.id}
           employees={accessEmployees}

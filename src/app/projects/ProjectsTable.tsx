@@ -76,9 +76,7 @@ export default function ProjectsTable({ projects, isPending = false }: ProjectsT
       columns={columns}
       onRowClick={handleRowClick}
       loading={isPending}
-      emptyMessage="Проекты не найдены"
-      addButtonText="Добавить первый проект"
-      addButtonLink="/projects/add"
+      emptyMessage="Нет доступных проектов"
     />
   );
 }

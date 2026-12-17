@@ -26,6 +26,7 @@ interface LeftPanelProps {
   selectedProjectId: number;
   onProjectChange: (projectId: number) => void;
   isPending: boolean;
+  projectAvailable: boolean;
   onViewChange?: (view: TaskViewMode) => void;
   currentView?: TaskViewMode;
   unreadCount?: number;
@@ -43,6 +44,7 @@ export default function LeftPanel({
   selectedProjectId,
   onProjectChange,
   isPending,
+  projectAvailable,
   onViewChange,
   currentView,
   unreadCount = 0,
@@ -67,6 +69,7 @@ export default function LeftPanel({
           
           <button
             type="button"
+            disabled={!projectAvailable}
             aria-pressed={onlyMyTasks}
             title={onlyMyTasks ? 'Показать все задачи' : 'Показать задачи, назначенные мне'}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors group cursor-pointer ${onlyMyTasks ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
@@ -80,6 +83,8 @@ export default function LeftPanel({
           </button>
           
           <button
+            type="button"
+            disabled={!projectAvailable}
             onClick={() => {
               onViewChange?.('inbox');
               onCloseTaskDetails?.();
@@ -151,7 +156,7 @@ export default function LeftPanel({
             <select
               value={selectedProjectId}
               onChange={(e) => onProjectChange(Number(e.target.value))}
-              disabled={selectedCompanyId === 0 || projects.length === 0}
+              disabled={isPending || selectedCompanyId === 0 || projects.length === 0}
               className="
                 flex-1 px-3 py-2 
                 border border-gray-300 dark:border-gray-600 
@@ -197,7 +202,7 @@ export default function LeftPanel({
           )}
           {selectedCompanyId !== 0 && projects.length === 0 && (
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-              Нет проектов в компании
+              Нет доступных проектов
             </p>
           )}
         </div>

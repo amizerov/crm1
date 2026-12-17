@@ -7,6 +7,7 @@ import { getProjectsByCompanyForFilter } from '../actions/getProjects';
 import { getTaskStatuses } from '../actions/getTaskStatuses';
 import LeftPanel from './components/LeftPanel';
 import Header from './components/Header';
+import NoProjectAccess from './components/NoProjectAccess';
 import TaskDetails from './components/TaskDetails';
 import TaskList from './list/TaskList';
 import KanbanBoard from './desk/KanbanBoard';
@@ -53,9 +54,7 @@ interface TaskViewLayoutProps {
   helpContent: string;
   currentUserName: string;
   currentEmployeeIds: number[];
-  initialTasks: Task[];
   userCompanies: UserCompany[];
-  statuses: StatusTask[];
   currentUserId: number;
   tasksHistory: any[];
   unreadCount: number;
@@ -66,9 +65,7 @@ export default function TaskViewLayout({
   helpContent,
   currentUserName,
   currentEmployeeIds,
-  initialTasks, 
   userCompanies, 
-  statuses,
   currentUserId,
   tasksHistory,
   unreadCount,
@@ -76,9 +73,9 @@ export default function TaskViewLayout({
 }: TaskViewLayoutProps) {
   const router = useRouter();
   // Общее состояние для всех видов
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
-  const [allTasks, setAllTasks] = useState<Task[]>(initialTasks);
-  const [currentStatuses, setCurrentStatuses] = useState<StatusTask[]>(statuses);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [allTasks, setAllTasks] = useState<Task[]>([]);
+  const [currentStatuses, setCurrentStatuses] = useState<StatusTask[]>([]);
   
   // Инициализация с первой компанией, если она есть
   const initialCompanyId = userCompanies.length > 0 ? userCompanies[0].id : 0;
@@ -102,7 +99,9 @@ export default function TaskViewLayout({
     ({ status }) => !hiddenKanbanStatuses.some(hiddenStatus => hiddenStatus === status)
   ), [currentStatuses]);
   const hasHiddenColumns = visibleStatuses.length !== currentStatuses.length;
-  const loadExpandedKanban = currentView === 'desk' && showHiddenColumns && hasHiddenColumns && !isInitialLoading;
+  const projectAvailable = !isInitialLoading && projects.some(project => project.id === selectedProjectId);
+  const selectedCompany = userCompanies.find(company => company.id === selectedCompanyId);
+  const loadExpandedKanban = projectAvailable && currentView === 'desk' && showHiddenColumns && hasHiddenColumns;
 
   useEffect(() => {
     if (!loadExpandedKanban) return;
@@ -130,7 +129,7 @@ export default function TaskViewLayout({
     : undefined;
   const kanbanTasks = useMemo(() => {
     const projectTasks = expandedTasks
-      ? expandedTasks.filter(task => !selectedProjectId || task.projectId === selectedProjectId)
+      ? expandedTasks.filter(task => task.projectId === selectedProjectId)
       : tasks;
     return onlyMyTasks
       ? filterTasksByEmployees(projectTasks, currentEmployeeIds).map(task => ({ ...task, level: 0 }))
@@ -174,76 +173,39 @@ export default function TaskViewLayout({
       }
       
       // Загружаем данные для компании (первой или сохранённой)
-      if (companyIdToLoad !== 0) {
+      try {
         await loadDataForCompany(companyIdToLoad, savedProjectId);
-      } else {
-        // Если "Все компании" - загружаем все задачи
-        const newTasks = await getTasks();
-        setAllTasks(newTasks);
-        setTasks(newTasks);
-        const defaultStatuses = await getTaskStatuses();
-        setCurrentStatuses(defaultStatuses);
+      } catch {
+        notify('Не удалось загрузить задачи');
+      } finally {
+        setIsInitialLoading(false);
       }
-      
-      setIsInitialLoading(false);
     };
 
     initializeFromStorage();
   }, [userCompanies]);
 
   const loadDataForCompany = async (companyId: number, savedProjectId?: string | null) => {
-    const newTasks = await getTasks(undefined, companyId === 0 ? undefined : companyId);
-    setAllTasks(newTasks);
-    
-    if (companyId !== 0) {
-      const companyProjects = await getProjectsByCompanyForFilter(companyId);
-      setProjects(companyProjects);
-      
-      let projectIdToLoad = 0;
-      
-      // Восстанавливаем проект из localStorage
-      if (savedProjectId) {
-        const projectId = parseInt(savedProjectId);
-        if (projectId === 0 || companyProjects.some(p => p.id === projectId)) {
-          projectIdToLoad = projectId;
-        }
-      }
-      
-      // Если проект не восстановлен и есть проекты - выбираем первый
-      if (projectIdToLoad === 0 && companyProjects.length > 0) {
-        projectIdToLoad = companyProjects[0].id;
-      }
-      
-      // Устанавливаем выбранный проект
-      setSelectedProjectId(projectIdToLoad);
-      
-      // Загружаем данные для проекта
-      await loadDataForProject(projectIdToLoad, newTasks);
+    const companyProjects = companyId ? await getProjectsByCompanyForFilter(companyId) : [];
+    setProjects(companyProjects);
+    if (companyProjects.length === 0) {
+      setSelectedProjectId(0);
+      setTasks([]);
+      setAllTasks([]);
+      setCurrentStatuses([]);
       return;
-    } else {
-      setProjects([]);
     }
-    
-    // По умолчанию - все задачи и статусы
-    setTasks(newTasks);
-    const defaultStatuses = await getTaskStatuses();
-    setCurrentStatuses(defaultStatuses);
+
+    const newTasks = await getTasks(undefined, companyId);
+    setAllTasks(newTasks);
+    const project = companyProjects.find(item => item.id === Number(savedProjectId)) ?? companyProjects[0];
+    await loadDataForProject(project.id, newTasks);
+    setSelectedProjectId(project.id);
   };
 
   const loadDataForProject = async (projectId: number, tasksData?: Task[]) => {
-    const dataToFilter = tasksData || allTasks;
-    
-    // Загружаем статусы для проекта
-    const projectStatuses = await getTaskStatuses(projectId === 0 ? undefined : projectId);
-    setCurrentStatuses(projectStatuses);
-    
-    // Фильтруем задачи
-    if (projectId === 0) {
-      setTasks(dataToFilter);
-    } else {
-      const filtered = dataToFilter.filter(task => task.projectId === projectId);
-      setTasks(filtered);
-    }
+    setCurrentStatuses(await getTaskStatuses(projectId));
+    setTasks((tasksData ?? allTasks).filter(task => task.projectId === projectId));
   };
 
   // Обработчики изменений (БЕЗ перерисовки всего компонента)
@@ -258,28 +220,38 @@ export default function TaskViewLayout({
   const handleCompanyChange = async (companyId: number) => {
     setSelectedCompanyId(companyId);
     setSelectedProjectId(0);
+    setProjects([]);
     localStorage.setItem('selectedCompanyId', companyId.toString());
     localStorage.removeItem('selectedProjectId');
     // Автоматически закрываем панель деталей задачи при смене компании
     setSelectedTask(null);
     
     startTransition(async () => {
-      await loadDataForCompany(companyId);
+      try {
+        await loadDataForCompany(companyId);
+      } catch {
+        notify('Не удалось загрузить задачи компании');
+      }
     });
   };
 
   const handleProjectChange = async (projectId: number) => {
-    setSelectedProjectId(projectId);
-    localStorage.setItem('selectedProjectId', projectId.toString());
     // Автоматически закрываем панель деталей задачи при смене проекта
     setSelectedTask(null);
     
     startTransition(async () => {
-      await loadDataForProject(projectId);
+      try {
+        await loadDataForProject(projectId);
+        setSelectedProjectId(projectId);
+        localStorage.setItem('selectedProjectId', projectId.toString());
+      } catch {
+        notify('Не удалось открыть проект');
+      }
     });
   };
 
   const handleRefreshTasks = async () => {
+    if (!projectAvailable) return;
     startTransition(async () => {
       const newTasks = await getTasks(undefined, selectedCompanyId === 0 ? undefined : selectedCompanyId);
       setAllTasks(newTasks);
@@ -314,13 +286,16 @@ export default function TaskViewLayout({
     // Load accessible tasks independently of the current company/project filters.
     const availableTasks = Array.from(new Map((await getAllTasks()).map(item => [item.id, item])).values());
     const task = availableTasks.find(item => item.id === taskId);
-    if (!task) throw new Error('Задача не найдена или больше недоступна');
+    if (!task?.projectId) throw new Error('Задача не найдена в доступном проекте');
     const companyId = task.companyId || 0;
     const projectId = task.projectId || 0;
     const [companyProjects, projectStatuses] = await Promise.all([
       companyId ? getProjectsByCompanyForFilter(companyId) : Promise.resolve([]),
       getTaskStatuses(projectId || undefined),
     ]);
+    if (!companyProjects.some(project => project.id === projectId)) {
+      throw new Error('Проект больше недоступен');
+    }
     const companyTasks = companyId ? availableTasks.filter(item => item.companyId === companyId) : availableTasks;
     setAllTasks(companyTasks);
     setTasks(projectId ? companyTasks.filter(item => item.projectId === projectId) : companyTasks);
@@ -359,7 +334,7 @@ export default function TaskViewLayout({
 
   // Рендерим основной контент в зависимости от вида
   const renderMainContent = () => {
-    if (isInitialLoading) {
+    if (isInitialLoading || (isPending && !projectAvailable)) {
       return (
         <div className="absolute inset-0 bg-white dark:bg-gray-900 flex items-center justify-center z-50">
           <div className="flex flex-col items-center gap-4">
@@ -368,6 +343,10 @@ export default function TaskViewLayout({
           </div>
         </div>
       );
+    }
+
+    if (!projectAvailable) {
+      return <NoProjectAccess companyName={selectedCompany?.companyName} isOwner={selectedCompany?.isOwner} canSwitchCompany={userCompanies.length > 1} />;
     }
 
     const commonProps = {
@@ -395,13 +374,9 @@ export default function TaskViewLayout({
       case 'project':
         return <ProjectView projectId={selectedProjectId} />;
       case 'discussion':
-        return selectedProjectId > 0 ? (
+        return (
           <div className="flex min-h-0 flex-1 flex-col p-4">
             <Discussion key={selectedProjectId} projectId={selectedProjectId} currentUserId={currentUserId} />
-          </div>
-        ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-gray-500 dark:text-gray-400">
-            {isPending ? 'Загрузка проекта…' : 'Выберите проект, чтобы открыть обсуждение'}
           </div>
         );
       default:
@@ -416,11 +391,12 @@ export default function TaskViewLayout({
         helpContent={helpContent}
         isLeftPanelVisible={isLeftPanelVisible}
         onToggleLeftPanel={toggleLeftPanel}
-        currentView={currentView}
-        onViewChange={handleViewChange}
+        currentView={projectAvailable ? currentView : undefined}
+        hasProject={projectAvailable}
+        onViewChange={projectAvailable ? handleViewChange : undefined}
         showHiddenColumns={showHiddenColumns}
         isLoadingHiddenColumns={loadExpandedKanban && !expandedTasks}
-        onToggleHiddenColumns={hasHiddenColumns && !isInitialLoading ? () => {
+        onToggleHiddenColumns={hasHiddenColumns && projectAvailable ? () => {
           setShowHiddenColumns(!showHiddenColumns);
           if (showHiddenColumns) setExpandedKanban(null);
         } : undefined}
@@ -438,8 +414,9 @@ export default function TaskViewLayout({
             projects={projects}
             selectedProjectId={selectedProjectId}
             onProjectChange={handleProjectChange}
-            isPending={isPending}
-            onViewChange={handleViewChange}
+            isPending={isInitialLoading || isPending}
+            projectAvailable={projectAvailable}
+            onViewChange={projectAvailable ? handleViewChange : undefined}
             currentView={currentView}
             onlyMyTasks={onlyMyTasks}
             onToggleMyTasks={toggleMyTasks}
@@ -455,7 +432,7 @@ export default function TaskViewLayout({
       </div>
 
       {/* Task Details Panel - НЕ перерисовывается */}
-      {selectedTask && (
+      {projectAvailable && selectedTask && (
         <TaskDetails 
           task={selectedTask}
           currentUserId={currentUserId}

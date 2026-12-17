@@ -2,6 +2,7 @@
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { projectAccessCondition } from '../../project/projectAccess';
 
 export interface TaskHistoryItem {
   id: number;
@@ -74,17 +75,17 @@ export async function getTasksHistory(limit: number = 50): Promise<TaskHistoryIt
         e.userId as executorUserId,
         e.Name as executorName,
         t.priorityId,
-        p.priority as priorityName,
-        proj.projectName,
+        priority.priority as priorityName,
+        p.projectName,
         t.dtc as createdAt
       FROM TaskHistory th
       LEFT JOIN [Users] u ON th.userId = u.id
       LEFT JOIN Task t ON th.taskId = t.id
       LEFT JOIN StatusTask st ON t.statusId = st.id
       LEFT JOIN Employee e ON t.executorId = e.id
-      LEFT JOIN Priority p ON t.priorityId = p.id
-      LEFT JOIN Project proj ON t.projectId = proj.id
-      WHERE t.id IS NOT NULL
+      LEFT JOIN Priority priority ON t.priorityId = priority.id
+      JOIN Project p ON t.projectId = p.id AND t.companyId = p.companyId
+      WHERE ${projectAccessCondition('@userId')}
         AND (th.isViewed = 0 OR th.isViewed IS NULL)
         AND th.userId <> @userId
         AND e.userId = @userId
@@ -280,8 +281,10 @@ export async function getUnreadHistoryCount(): Promise<number> {
       SELECT COUNT(*) as count
       FROM TaskHistory th
       INNER JOIN Task t ON th.taskId = t.id
+      JOIN Project p ON t.projectId = p.id AND t.companyId = p.companyId
       LEFT JOIN Employee e ON t.executorId = e.id
       WHERE (th.isViewed = 0 OR th.isViewed IS NULL)
+        AND ${projectAccessCondition('@userId')}
         AND th.userId <> @userId
         AND e.userId = @userId
     `, { userId: currentUser.id });

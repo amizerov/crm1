@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { query } from '@/db/connect'
 import { getCurrentUser } from '@/app/(auth)/actions/login'
 import { projectExecutorCondition, unavailableExecutorMessage } from '../projectExecutors'
+import { projectAccessCondition } from '../views/project/projectAccess'
 
 export interface AddTaskData {
   parentId?: number
@@ -35,26 +36,13 @@ export async function addTask(formData: FormData) {
   const rawCompanyId = formData.get('companyId') as string
   const rawProjectId = formData.get('projectId') as string
   
-  let companyId: number | null = null;
-  let projectId: number | null = null;
-  
-  // Если есть родительская задача - наследуем компанию от неё
-  if (rawParentId) {
-    const parentTask = await query(`
-      SELECT companyId FROM Task WHERE id = @parentId
-    `, { parentId: parseInt(rawParentId) });
-    
-    if (parentTask.length > 0) {
-      companyId = parentTask[0].companyId;
-    }
-  } else if (rawCompanyId) {
-    // Если нет родительской задачи, но указана компания - используем её
-    companyId = parseInt(rawCompanyId);
+  const projectId = Number(rawProjectId);
+  const companyId = Number(rawCompanyId);
+  if (!Number.isInteger(projectId) || projectId < 1) {
+    throw new Error('Выберите проект, чтобы создать задачу');
   }
-  
-  // Проект может быть указан только для корневых задач
-  if (!rawParentId && rawProjectId) {
-    projectId = parseInt(rawProjectId);
+  if (!Number.isInteger(companyId) || companyId < 1) {
+    throw new Error('Выберите компанию проекта');
   }
   
   const taskData: AddTaskData = {
@@ -88,8 +76,14 @@ export async function addTask(formData: FormData) {
     [insertedTask] = await query(`
       INSERT INTO Task (parentId, taskName, description, startDate, dedline, statusId, priorityId, executorId, userId, companyId, projectId, orderInStatus)
       OUTPUT INSERTED.id
-      SELECT @parentId, @taskName, @description, @startDate, @dedline, @statusId, @priorityId, @executorId, @userId, @companyId, @projectId, @orderInStatus
-      WHERE ${projectExecutorCondition('@projectId')}
+      SELECT @parentId, @taskName, @description, @startDate, @dedline, @statusId, @priorityId, @executorId, @userId, p.companyId, p.id, @orderInStatus
+      FROM Project p
+      JOIN StatusTask s ON s.id = @statusId AND s.projectId = p.id
+      WHERE p.id = @projectId AND p.companyId = @companyId AND ${projectAccessCondition('@userId')}
+        AND (@parentId IS NULL OR EXISTS (
+          SELECT 1 FROM Task parent WHERE parent.id = @parentId AND parent.projectId = p.id AND parent.companyId = p.companyId
+        ))
+        AND ${projectExecutorCondition('@projectId')}
     `, {
       parentId: taskData.parentId || null,
       taskName: taskData.taskName,
@@ -111,5 +105,5 @@ export async function addTask(formData: FormData) {
     console.error('Task data that failed:', taskData)
     throw new Error('Failed to add task')
   }
-  if (!insertedTask) throw new Error(unavailableExecutorMessage)
+  if (!insertedTask) throw new Error(`Проверьте доступ к проекту, статус и родительскую задачу. ${unavailableExecutorMessage}`)
 }

@@ -23,18 +23,14 @@ export default async function EditEmployeePage({ params }: EditEmployeePageProps
   }
 
   const { id } = await params;
-  const [employee, users, companies] = await Promise.all([
-    getEmployeeById(Number(id)),
-    getUsers(),
-    getCompanies()
-  ]);
+  const employeeId = Number(id);
+  if (!Number.isInteger(employeeId) || employeeId < 1) redirect('/employees');
 
-  const employeeId = +id;
-  if (!employeeId) redirect('/employees');
-
+  const employee = await getEmployeeById(employeeId);
   if (!employee) {
     redirect('/employees');
   }
+  const [users, companies] = await Promise.all([getUsers(), getCompanies()]);
 
   return (
     <FormPageLayout

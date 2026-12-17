@@ -19,8 +19,7 @@ export interface Employee {
 }
 
 /**
- * Получить пользователей, связанных с текущим пользователем через другие компании
- * (коллеги по другим компаниям, с которыми можно быстро связать нового сотрудника)
+ * Получить пользователей, связанных с компаниями владельца.
  */
 export async function getRelatedUsers() {
   await requireApprovedUser();
@@ -38,15 +37,12 @@ export async function getRelatedUsers() {
         fullName,
         email,
         COALESCE(nicName, fullName, login) as displayName
-      FROM [Users]
-	  where IsDeleted = 0 AND (id in (select userId from Employee where companyId
-					in (select companyId from Employee where userId=@currentUserId))
-	     or id in (select userId from User_Company where companyId 
-					in (select companyId from User_Company where userId=@currentUserId)) 
-		 or id in (select userId from Employee where companyId 
-					in (select Id from Company where ownerId=@currentUserId))
-		 or id in (select userId from User_Company where companyId 
-					in (select Id from Company where ownerId=@currentUserId)))
+      FROM [Users] u
+      WHERE IsDeleted = 0 AND u.id IN (
+        SELECT e.userId FROM Employee e JOIN Company c ON c.id = e.companyId WHERE c.ownerId = @currentUserId
+        UNION
+        SELECT uc.userId FROM User_Company uc JOIN Company c ON c.id = uc.companyId WHERE c.ownerId = @currentUserId
+      )
       ORDER BY displayName
     `, { currentUserId: currentUser.id });
 
@@ -86,16 +82,7 @@ export async function getEmployees() {
       FROM Employee e
       LEFT JOIN Company c ON e.companyId = c.id
       LEFT JOIN [Users] u ON e.userId = u.id
-      WHERE ISNULL(u.IsDeleted, 0) = 0 AND e.companyId IN (
-        -- Получаем компании, где текущий пользователь является сотрудником или владельцем
-        SELECT DISTINCT companyId 
-        FROM Employee 
-        WHERE userId = @userId
-        UNION
-        SELECT DISTINCT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      )
+      WHERE ISNULL(u.IsDeleted, 0) = 0 AND c.ownerId = @userId
       ORDER BY e.Name
     `, { userId: currentUser.id });
 
@@ -123,24 +110,6 @@ export async function getEmployeesByCompany(companyId?: number) {
       return await getEmployees();
     }
 
-    // Проверяем, что пользователь имеет доступ к указанной компании
-    const hasAccess = await query(`
-      SELECT 1 FROM (
-        SELECT DISTINCT companyId as id
-        FROM Employee 
-        WHERE userId = @userId
-        UNION
-        SELECT DISTINCT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      ) AS userCompanies
-      WHERE id = @companyId
-    `, { userId: currentUser.id, companyId });
-
-    if (hasAccess.length === 0) {
-      return [];
-    }
-
     const result = await query(`
       -- Получаем сотрудников компании
       SELECT 
@@ -160,7 +129,7 @@ export async function getEmployeesByCompany(companyId?: number) {
       FROM Employee e
       LEFT JOIN Company c ON e.companyId = c.id
       LEFT JOIN [Users] u ON e.userId = u.id
-      WHERE e.companyId = @companyId AND ISNULL(u.IsDeleted, 0) = 0
+      WHERE e.companyId = @companyId AND c.ownerId = @userId AND ISNULL(u.IsDeleted, 0) = 0
 
       UNION
 
@@ -178,14 +147,14 @@ export async function getEmployeesByCompany(companyId?: number) {
       FROM User_Company uc
       INNER JOIN [Users] u ON uc.userId = u.id
       INNER JOIN Company c ON uc.companyId = c.id
-      WHERE uc.companyId = @companyId AND u.IsDeleted = 0
+      WHERE uc.companyId = @companyId AND c.ownerId = @userId AND u.IsDeleted = 0
       AND NOT EXISTS (
         SELECT 1 FROM Employee e 
         WHERE e.companyId = uc.companyId AND e.userId = uc.userId
       )
 
       ORDER BY Name
-    `, { companyId });
+    `, { companyId, userId: currentUser.id });
 
     const employees = (result as any).recordset || result;
     return employees;
@@ -216,15 +185,7 @@ export async function getEmployeeById(id: number): Promise<Employee | null> {
         c.companyName
       FROM Employee e
       LEFT JOIN Company c ON e.companyId = c.id
-      WHERE e.id = @id AND e.companyId IN (
-        SELECT DISTINCT companyId 
-        FROM Employee 
-        WHERE userId = @userId
-        UNION
-        SELECT DISTINCT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      )
+      WHERE e.id = @id AND c.ownerId = @userId
     `, { id, userId: currentUser.id });
     
     return result[0] || null;
@@ -257,32 +218,17 @@ export async function addEmployee(formData: FormData) {
       throw new Error('Компания обязательна');
     }
 
-    // Проверяем, что пользователь имеет доступ к указанной компании
-    const hasAccess = await query(`
-      SELECT 1 FROM (
-        SELECT DISTINCT companyId as id
-        FROM Employee 
-        WHERE userId = @userId
-        UNION
-        SELECT DISTINCT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      ) AS userCompanies
-      WHERE id = @companyId
-    `, { userId: currentUser.id, companyId: params.companyId });
-
-    if (hasAccess.length === 0) {
-      throw new Error('У вас нет доступа к этой компании');
-    }
-
     // Обрабатываем пустые строки как null
     if (formData.get('userId') === '') {
       params.userId = null;
     }
 
     const sql = `INSERT INTO Employee (Name, userId, companyId, dtc)
-      VALUES (@Name, @userId, @companyId, GETDATE())`;
-    await query(sql, params);
+      SELECT @Name, @userId, c.id, GETDATE()
+      FROM Company c WHERE c.id = @companyId AND c.ownerId = @actorId;
+      SELECT @@ROWCOUNT AS affected;`;
+    const [result] = await query(sql, { ...params, actorId: currentUser.id });
+    if (!result?.affected) throw new Error('Добавлять сотрудников может только владелец компании');
   } catch (error) {
     console.error('Ошибка в addEmployee:', error);
     throw new Error('Не удалось добавить сотрудника');
@@ -308,25 +254,6 @@ export async function updateEmployee(params: UpdateEmployeeParams) {
       throw new Error('Пользователь не авторизован');
     }
 
-    // Сначала проверим, что сотрудник принадлежит к компании пользователя
-    const employeeCheck = await query(`
-      SELECT e.id, e.companyId 
-      FROM Employee e
-      WHERE e.id = @id AND e.companyId IN (
-        SELECT DISTINCT companyId 
-        FROM Employee 
-        WHERE userId = @userId
-        UNION
-        SELECT DISTINCT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      )
-    `, { id: params.id, userId: currentUser.id });
-
-    if (employeeCheck.length === 0) {
-      throw new Error('У вас нет доступа к этому сотруднику');
-    }
-
     // Создаем объект с только непустыми полями
     const updateFields: any = {};
     
@@ -339,26 +266,8 @@ export async function updateEmployee(params: UpdateEmployeeParams) {
       updateFields.userId = params.userId || null;
     }
     
-    // Если изменяется companyId, проверяем доступ к новой компании
     if (params.companyId !== undefined) {
-      if (params.companyId) {
-        const hasAccess = await query(`
-          SELECT 1 FROM (
-            SELECT DISTINCT companyId as id
-            FROM Employee 
-            WHERE userId = @userId
-            UNION
-            SELECT DISTINCT id 
-            FROM Company 
-            WHERE ownerId = @userId
-          ) AS userCompanies
-          WHERE id = @companyId
-        `, { userId: currentUser.id, companyId: params.companyId });
-
-        if (hasAccess.length === 0) {
-          throw new Error('У вас нет доступа к указанной компании');
-        }
-      }
+      if (!params.companyId) throw new Error('Компания обязательна');
       updateFields.companyId = params.companyId || null;
     }
     
@@ -370,11 +279,16 @@ export async function updateEmployee(params: UpdateEmployeeParams) {
     }
     
     const setClause = fields.map(key => `${key} = @${key}`).join(', ');
-    const sql = `UPDATE Employee SET ${setClause}, dtu = GETDATE() WHERE id = @id`;
-    
-    const queryParams = { ...updateFields, id: params.id };
-    
-    await query(sql, queryParams);
+    const [result] = await query(`
+      UPDATE e SET ${setClause}, dtu = GETDATE()
+      FROM Employee e JOIN Company c ON c.id = e.companyId
+      WHERE e.id = @id AND c.ownerId = @actorId
+        AND (@companyId IS NULL OR EXISTS (
+          SELECT 1 FROM Company target WHERE target.id = @companyId AND target.ownerId = @actorId
+        ));
+      SELECT @@ROWCOUNT AS affected;
+    `, { companyId: null, ...updateFields, id: params.id, actorId: currentUser.id });
+    if (!result?.affected) throw new Error('Изменять карточки сотрудников может только владелец компании');
   } catch (error) {
     console.error('Ошибка в updateEmployee:', error);
     throw new Error(`Не удалось обновить сотрудника: ${error instanceof Error ? error.message : String(error)}`);
@@ -388,15 +302,17 @@ export async function updateEmployee(params: UpdateEmployeeParams) {
 export async function getUsers(): Promise<{id: number, login: string, nicName: string}[]> {
   await requireApprovedUser();
   try {
+    const user = await getCurrentUser();
+    if (!user) return [];
     const result = await query(`
       SELECT 
         id,
         login,
         nicName
       FROM [Users]
-      WHERE IsDeleted = 0
+      WHERE IsDeleted = 0 AND EXISTS (SELECT 1 FROM Company WHERE ownerId = @userId)
       ORDER BY nicName
-    `);
+    `, { userId: user.id });
     
     return result;
   } catch (error) {
@@ -419,15 +335,7 @@ export async function getCompanies(): Promise<{id: number, companyName: string}[
         c.id,
         c.companyName
       FROM Company c
-      WHERE c.id IN (
-        SELECT DISTINCT companyId 
-        FROM Employee 
-        WHERE userId = @userId
-        UNION
-        SELECT DISTINCT id 
-        FROM Company 
-        WHERE ownerId = @userId
-      )
+      WHERE c.ownerId = @userId
       ORDER BY c.companyName
     `, { userId: currentUser.id });
     

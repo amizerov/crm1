@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { projectAccessCondition } from '../projectAccess';
 
 export interface ProjectDocument {
   id: number;
@@ -53,11 +54,12 @@ export async function getProjectDocuments(projectId: number): Promise<ProjectDoc
           ELSE 'documents'
         END as origin
       FROM ProjectDocuments pd
+      JOIN Project p ON p.id = pd.project_id
       LEFT JOIN [Users] u ON pd.uploaded_by = u.id
-      WHERE pd.project_id = @projectId
+      WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
       ORDER BY pd.uploaded_at DESC
     `, {
-      projectId
+      projectId, userId: currentUser.id
     });
 
     const documents = (result as any).recordset || result;
@@ -94,11 +96,12 @@ export async function getTaskDocuments(projectId: number): Promise<ProjectDocume
         t.taskName as task_title
       FROM TaskDocuments td
       INNER JOIN Task t ON td.taskId = t.id
+      JOIN Project p ON p.id = t.projectId AND p.companyId = t.companyId
       LEFT JOIN [Users] u ON td.uploadedBy = u.id
-      WHERE t.projectId = @projectId
+      WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
       ORDER BY td.dtc DESC
     `, {
-      projectId
+      projectId, userId: currentUser.id
     });
 
     const documents = (result as any).recordset || result;

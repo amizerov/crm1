@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition, useEffect, useRef } from 'react';
+import { notify } from '@/lib/notifications';
 import { quickAddTask } from '../../actions/quickAddTask';
 import { updateTaskStatus } from '../../actions/updateTaskStatus';
 import { updateTaskOrder } from '../../actions/updateTaskOrder';
@@ -282,7 +283,7 @@ export default function KanbanBoard({
   }));
 
   const handleAddTask = (statusId: number) => {
-    if (!newTaskName.trim() || !companyId) return;
+    if (!newTaskName.trim() || !companyId || !projectId) return;
 
     setIsCreating(true);
 
@@ -292,7 +293,7 @@ export default function KanbanBoard({
           taskName: newTaskName.trim(),
           statusId,
           companyId,
-          projectId: projectId && projectId > 0 ? projectId : undefined
+          projectId
         });
 
         if (result?.success) {
@@ -302,10 +303,11 @@ export default function KanbanBoard({
             await onTaskCreated();
           }
         } else if (result?.error) {
-          console.error('Error creating task:', result.error);
+          notify(result.error);
         }
       } catch (error) {
         console.error('Error creating task:', error);
+        notify('Не удалось создать задачу');
       } finally {
         setIsCreating(false);
       }

@@ -3,6 +3,8 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
+import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { projectAccessCondition } from '@/app/tasks/views/project/projectAccess';
 
 export interface TaskType {
   id: number;
@@ -15,12 +17,14 @@ export interface TaskType {
 export async function getProjectTaskTypes(projectId: number): Promise<TaskType[]> {
   await requireApprovedUser();
   try {
+    const user = await getCurrentUser();
+    if (!user) return [];
     const result = await query(
-      `SELECT id, projectId, typeName, typeOrder, typeColor
-       FROM TaskTypes
-       WHERE projectId = @projectId
-       ORDER BY typeOrder ASC`,
-      { projectId }
+      `SELECT tt.id, tt.projectId, tt.typeName, tt.typeOrder, tt.typeColor
+       FROM TaskTypes tt JOIN Project p ON p.id = tt.projectId
+       WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
+       ORDER BY tt.typeOrder ASC`,
+      { projectId, userId: user.id }
     );
     
     return result.map((row: any) => ({

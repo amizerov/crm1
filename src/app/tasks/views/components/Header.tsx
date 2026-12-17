@@ -7,6 +7,7 @@ import TaskHelpDialog from './TaskHelpDialog';
 
 interface NavigationHeaderProps {
   helpContent: string;
+  hasProject: boolean;
   isLeftPanelVisible: boolean;
   onToggleLeftPanel: () => void;
   currentView?: TaskViewMode;
@@ -18,6 +19,7 @@ interface NavigationHeaderProps {
 
 export default function Header({
   helpContent,
+  hasProject,
   isLeftPanelVisible,
   onToggleLeftPanel,
   currentView = 'desk',
@@ -36,6 +38,7 @@ export default function Header({
 
   // Определяем заголовок на основе текущего вида
   const getTitle = () => {
+    if (!hasProject) return 'Задачи';
     switch (currentView) {
       case 'list':
         return 'Список задач';

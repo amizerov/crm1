@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { projectAccessCondition } from '../projectAccess';
 
 export interface ProjectTaskStats {
   totalTasks: number;
@@ -48,10 +49,11 @@ export async function getProjectTaskStats(projectId: number): Promise<ProjectTas
         SUM(CASE WHEN ps.status IN ('In Progress', 'В работе', 'Выполняется') THEN 1 ELSE 0 END) as inProgressTasks,
         SUM(CASE WHEN ps.status IN ('To Do', 'Новая', 'К выполнению', 'Backlog') THEN 1 ELSE 0 END) as todoTasks
       FROM task t
+      JOIN Project p ON p.id = t.projectId AND p.companyId = t.companyId
       LEFT JOIN StatusTask ps ON t.statusId = ps.id
-      WHERE t.projectId = @projectId
+      WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
     `, {
-      projectId
+      projectId, userId: currentUser.id
     });
 
     const stats = (result as any).recordset || result;
@@ -92,13 +94,14 @@ export async function getProjectTasks(projectId: number): Promise<ProjectTask[]>
         t.dtu,
         t.orderInStatus
       FROM tasks t
+      JOIN Project p ON p.id = t.projectId AND p.companyId = t.companyId
       LEFT JOIN ProjectStatus ps ON t.statusId = ps.id
       LEFT JOIN ProjectPriority pp ON t.priorityId = pp.id
       LEFT JOIN [Users] executor ON t.executorId = executor.id
-      WHERE t.projectId = @projectId
+      WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
       ORDER BY t.orderInStatus ASC, t.dtc DESC
     `, {
-      projectId
+      projectId, userId: currentUser.id
     });
 
     const tasks = (result as any).recordset || result;

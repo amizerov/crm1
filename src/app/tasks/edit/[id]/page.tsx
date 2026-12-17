@@ -7,6 +7,7 @@ import { getTaskActions } from '@/app/tasks/actions/taskActions'
 import { getTaskDocuments } from '@/app/tasks/actions/taskDocuments'
 import { getUserCompanies } from '@/app/tasks/actions/getUserCompanies'
 import { getProjectsByCompanyForFilter } from '@/app/tasks/actions/getProjects'
+import { getProjectExecutors } from '@/app/tasks/actions/getProjectExecutors'
 import { updateTaskAction } from './actions'
 import TaskProperty from './TaskProperty'
 import TaskActions from './TaskActions'
@@ -32,8 +33,12 @@ export default async function EditTaskPage({ params }: EditTaskPageProps) {
     redirect('/login')
   }
 
-  const [task, statuses, priorities, parentTasks, taskActions, subtasks, documents, userCompanies] = await Promise.all([
-    getTaskById(taskId),
+  const task = await getTaskById(taskId)
+  if (!task) {
+    notFound()
+  }
+
+  const [statuses, priorities, parentTasks, taskActions, subtasks, documents, userCompanies] = await Promise.all([
     getTaskStatuses(),
     getPriorities(),
     getTasksForParentSelection(taskId),
@@ -43,14 +48,10 @@ export default async function EditTaskPage({ params }: EditTaskPageProps) {
     getUserCompanies()
   ])
 
-  if (!task) {
-    notFound()
-  }
-
   // Получаем сотрудников компании задачи
-  const employees = task.companyId 
-    ? await getEmployeesByCompany(task.companyId)
-    : await getEmployees() // Fallback для задач без компании
+  const employees = task.projectId
+    ? await getProjectExecutors(task.projectId)
+    : task.companyId ? await getEmployeesByCompany(task.companyId) : await getEmployees()
 
   // Получаем проекты для компании задачи (если задача корневая и привязана к компании)
   const projects = !task.parentId && task.companyId

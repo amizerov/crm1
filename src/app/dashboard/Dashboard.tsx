@@ -10,7 +10,17 @@ import { checkProjectsAvailability } from './actions/checkProjects';
 import { getUserCompanies } from '@/app/projects/actions/actions';
 import { getProjectsByCompany } from '@/app/projects/actions/actions';
 
-export default function Dashboard({ canManageUsers }: { canManageUsers: boolean }) {
+function RestrictedCard({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex h-full min-h-[216px] w-full flex-col items-center justify-center rounded-xl border border-gray-200 bg-gray-100 p-6 text-center dark:border-gray-700 dark:bg-gray-800">
+      <div aria-hidden="true" className="mb-3 text-4xl grayscale">🔒</div>
+      <h3 className="m-0 mb-2 text-lg font-semibold text-gray-700 dark:text-gray-300">{title}</h3>
+      <p className="m-0 text-xs leading-relaxed text-gray-600 dark:text-gray-400">{description}</p>
+    </div>
+  );
+}
+
+export default function Dashboard({ canManageUsers, canManageEmployees }: { canManageUsers: boolean; canManageEmployees: boolean }) {
   const [highlightedCard, setHighlightedCard] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<string | null>(null);
   const [selectedCompanyName, setSelectedCompanyName] = useState<string>('');
@@ -108,25 +118,28 @@ export default function Dashboard({ canManageUsers }: { canManageUsers: boolean 
           />
         </div>
 
-        {/* Сотрудники - с проверкой */}
         <div className="relative xl:col-start-3 xl:row-start-1">
-          <ButtonCard
-            icon="👨‍💼"
-            title="Сотрудники"
-            description={`Список сотрудников${selectedCompanyName ? `\n🏢 ${selectedCompanyName}` : ''}`}
-            href="/employees"
-            color="#fd7e14"
-            cardId="employees"
-            checkAvailability={checkEmployeesAvailability}
-            isHighlighted={highlightedCard === 'employees'}
-            onHighlight={setHighlightedCard}
-            onShowTooltip={setTooltip}
-          />
-          {tooltip && highlightedCard === 'employees' && <Tooltip message={tooltip} position="top" />}
+          {canManageEmployees ? (
+            <>
+              <ButtonCard
+                icon="👨‍💼"
+                title="Сотрудники"
+                description={`Список сотрудников${selectedCompanyName ? `\n🏢 ${selectedCompanyName}` : ''}`}
+                href="/employees"
+                color="#fd7e14"
+                cardId="employees"
+                checkAvailability={checkEmployeesAvailability}
+                isHighlighted={highlightedCard === 'employees'}
+                onHighlight={setHighlightedCard}
+                onShowTooltip={setTooltip}
+              />
+              {tooltip && highlightedCard === 'employees' && <Tooltip message={tooltip} position="top" />}
+            </>
+          ) : <RestrictedCard title="Сотрудники" description="Раздел доступен владельцам компаний" />}
         </div>
 
-        {canManageUsers && (
-          <div className="sm:col-start-2 sm:row-start-3 xl:col-start-3 xl:row-start-2">
+        <div className="sm:col-start-2 sm:row-start-3 xl:col-start-3 xl:row-start-2">
+          {canManageUsers ? (
             <ButtonCard
               icon="🔐"
               title="Пользователи"
@@ -138,8 +151,8 @@ export default function Dashboard({ canManageUsers }: { canManageUsers: boolean 
               onHighlight={setHighlightedCard}
               onShowTooltip={setTooltip}
             />
-          </div>
-        )}
+          ) : <RestrictedCard title="Пользователи" description="Раздел доступен администраторам системы" />}
+        </div>
 
         {/* Проекты - с проверкой */}
         <div className="relative xl:col-start-2 xl:row-start-1">

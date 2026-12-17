@@ -4,7 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { readdir, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { getProjectDetails } from './getDetails';
 
 export interface FileSystemDocument {
   name: string;
@@ -19,9 +19,7 @@ export interface FileSystemDocument {
 export async function scanProjectFiles(projectId: number): Promise<FileSystemDocument[]> {
   await requireApprovedUser();
   try {
-    const currentUser = await getCurrentUser();
-    
-    if (!currentUser) {
+    if (!await getProjectDetails(projectId)) {
       return [];
     }
 

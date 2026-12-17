@@ -3,6 +3,8 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
+import { getCurrentUser } from '@/app/(auth)/actions/login';
+import { projectAccessCondition } from '@/app/tasks/views/project/projectAccess';
 
 export interface StatusTask {
   id: number;
@@ -34,12 +36,14 @@ export async function getDefaultStatuses(): Promise<StatusTask[]> {
 export async function getProjectStatuses(projectId: number): Promise<StatusTask[]> {
   await requireApprovedUser();
   try {
+    const user = await getCurrentUser();
+    if (!user) return [];
     const result = await query(
-      `SELECT id, projectId, stepOrder, status, statusEng, description
-       FROM StatusTask
-       WHERE projectId = @projectId
-       ORDER BY stepOrder`,
-      { projectId }
+      `SELECT s.id, s.projectId, s.stepOrder, s.status, s.statusEng, s.description
+       FROM StatusTask s JOIN Project p ON p.id = s.projectId
+       WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
+       ORDER BY s.stepOrder`,
+      { projectId, userId: user.id }
     );
     return result as StatusTask[];
   } catch (error) {
