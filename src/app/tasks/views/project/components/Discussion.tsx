@@ -10,7 +10,6 @@ import {
   addProjectMessage,
   updateProjectMessageText,
   deleteProjectMessage,
-  deleteProjectMessageAttachment,
   ProjectMessage
 } from '../actions/getMessages';
 import { uploadProjectDocument } from '../actions/uploadDocument';
@@ -18,6 +17,7 @@ import { buildMessageDescription, parseMessageDescription, type DiscussionAttach
 import { clipboardImageFiles, isChatImageName, isChatImageType } from '../chatImages';
 import { isProjectDocumentUrl } from '../documentPath';
 import styles from './Discussion.module.css';
+import MessageActions from './MessageActions';
 
 interface DiscussionProps {
   projectId: number;
@@ -51,7 +51,6 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
   const [processingMessageId, setProcessingMessageId] = useState<number | null>(null);
-  const [deletingAttachmentPath, setDeletingAttachmentPath] = useState<string | null>(null);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [feedbackDialog, setFeedbackDialog] = useState<FeedbackDialogState | null>(null);
@@ -90,6 +89,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
       .some(value => value?.toLowerCase().includes(term))) : parsed;
   const typingNames = Object.values(typing).map(user => user.name);
   const canJumpToLatest = !atEnd || Boolean(term);
+  const hasMessageToSend = Boolean(newMessage.trim()) || selectedFiles.length > 0;
 
   useEffect(() => {
     const urls = previewUrls.current;
@@ -412,30 +412,6 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
     }
   };
 
-  const handleDeleteAttachment = async (messageId: number, attachment: DiscussionAttachment) => {
-    if (!await requestConfirmation({
-      title: 'Удалить файл?',
-      message: `"${attachment.name}" исчезнет из обсуждения и документов проекта.`,
-    })) return;
-
-    try {
-      setDeletingAttachmentPath(attachment.path);
-      const result = await deleteProjectMessageAttachment(messageId, attachment.path);
-
-      if (!result.success) {
-        showErrorDialog(result.message || 'Ошибка удаления файла');
-        return;
-      }
-
-      await refreshMessages();
-    } catch (error) {
-      console.error('Ошибка удаления файла:', error);
-      showErrorDialog(error instanceof Error ? error.message : 'Ошибка удаления файла');
-    } finally {
-      setDeletingAttachmentPath(null);
-    }
-  };
-
   function scrollToLatest() {
     stayAtEnd.current = true;
     setAtEnd(true);
@@ -497,7 +473,12 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                         </div>
                       )}
                       <article id={`project-message-${projectId}-${message.id}`} tabIndex={-1} aria-label={author}
-                        className={`flex items-end gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-blue-500 ${isOwnMessage ? 'flex-row-reverse' : ''}`}>
+                        onContextMenu={event => {
+                          if (isEditing) return;
+                          event.preventDefault();
+                          event.currentTarget.querySelector<HTMLButtonElement>('[data-message-menu-trigger]')?.click();
+                        }}
+                        className={`group flex items-end gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-blue-500 ${isOwnMessage ? 'flex-row-reverse' : ''}`}>
                         {grouped ? <span className="w-8 shrink-0" aria-hidden="true" /> : (
                           <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
                             {message.user_id && !missingAvatars.includes(message.user_id) ? (
@@ -507,7 +488,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                             ) : author.charAt(0).toUpperCase()}
                           </span>
                         )}
-                        <div className={`min-w-0 max-w-[calc(100%-2.5rem)] rounded-2xl border px-3 py-2 sm:max-w-[76%] ${isOwnMessage
+                        <div className={`min-w-0 max-w-[calc(100%-7.5rem)] rounded-2xl border px-3 py-2 sm:max-w-[76%] ${isOwnMessage
                           ? 'rounded-br-md border-blue-200 bg-blue-100 dark:border-blue-800 dark:bg-blue-950'
                           : 'rounded-bl-md border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'}`}>
                           {!grouped && (
@@ -595,61 +576,27 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                                         </>
                                       )}
                                     </a>
-                                    {isOwnMessage && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteAttachment(message.id, attachment)}
-                                        disabled={deletingAttachmentPath === attachment.path}
-                                        className="ml-1 rounded p-0.5 text-blue-500 hover:bg-blue-200 hover:text-red-600 disabled:opacity-50 dark:text-blue-300 dark:hover:bg-blue-900 dark:hover:text-red-300"
-                                        title="Удалить файл"
-                                      >
-                                        ×
-                                      </button>
-                                    )}
+
                                   </div>
                                 );
                               })}
                             </div>
                           )}
-                          <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2">
-                            {!isEditing && (
-                              <div className="flex items-center gap-0.5">
-                                <button type="button" className={chatButton} onClick={() => {
-                                  setReplyTo(message.id);
-                                  textareaRef.current?.focus();
-                                }}>Ответить</button>
-                                {isOwnMessage && <>
-                                <button
-                                  type="button"
-                                  onClick={() => startEditMessage(message)}
-                                  disabled={isProcessing}
-                                  className="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-blue-600 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-blue-300"
-                                  title="Редактировать"
-                                >
-                                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
-                                  </svg>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteMessage(message.id)}
-                                  disabled={isProcessing}
-                                  className="rounded p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-red-950 dark:hover:text-red-300"
-                                  title="Удалить"
-                                >
-                                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                  </svg>
-                                </button>
-                                </>}
-                              </div>
-                            )}
+                          <div className="mt-1 flex justify-end">
                             <div className="ml-auto whitespace-nowrap text-right text-xs text-gray-500 dark:text-gray-400">
                               {message.dtu && 'изменено · '}
                               {message.sentAt && <time dateTime={message.sentAt.toISOString()}>{timeFormat.format(message.sentAt)}</time>}
                             </div>
                           </div>
                         </div>
+                        {!isEditing && <MessageActions
+                          own={isOwnMessage}
+                          disabled={isProcessing}
+                          text={parsedMessage.text}
+                          onReply={() => { setReplyTo(message.id); textareaRef.current?.focus(); }}
+                          onEdit={isOwnMessage ? () => startEditMessage(message) : undefined}
+                          onDelete={isOwnMessage ? () => { void handleDeleteMessage(message.id); } : undefined}
+                        />}
                       </article>
                     </div>
                   );
@@ -741,21 +688,21 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                   ref={textareaRef}
                   className="field-sizing-content min-h-9 max-h-36 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-5 text-gray-900 outline-none dark:text-gray-100"
                 />
-                <button
+                {(hasMessageToSend || isSendingMessage) && <button
                   type="submit"
-                  disabled={(!newMessage.trim() && selectedFiles.length === 0) || isSendingMessage}
-                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-600 text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                  disabled={isSendingMessage}
+                  className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-[#0088ff] text-white transition-colors hover:bg-[#0077e6] disabled:cursor-wait disabled:opacity-60"
                   aria-label={isSendingMessage ? 'Отправка сообщения' : 'Отправить сообщение'}
-                  title="Отправить сообщение"
+                  title={isSendingMessage ? 'Отправка сообщения' : 'Отправить сообщение'}
                 >
                   {isSendingMessage ? (
                     <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true" />
                   ) : (
-                    <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                      <path d="M4 12h15m-6-6 6 6-6 6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                      <path d="M12 20V4m-7 7 7-7 7 7" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   )}
-                </button>
+                </button>}
               </div>
             </form>
           </div>

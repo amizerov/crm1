@@ -12,3 +12,20 @@
   --pattern-ink: color-mix(in srgb, var(--color-blue-300) 11%, transparent);
   --conversation-surface: linear-gradient(135deg, var(--color-gray-900), var(--color-blue-950));
 }
+
+.messageActions {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+:global(.group):hover > .messageActions,
+:global(.group):focus-within > .messageActions,
+.messageActions[data-open='true'] {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .messageActions {
+    opacity: 1;
+  }
+}
