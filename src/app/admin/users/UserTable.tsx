@@ -18,7 +18,12 @@ export type UserRow = {
   approved: boolean;
   registeredAt: string | null;
   registeredAtTimestamp: number | null;
+  companyIds: number[];
+  projectIds: number[];
 };
+
+type Company = { id: number; name: string };
+type Project = { id: number; name: string; companyId: number | null; companyName: string | null };
 
 const columns = {
   id: { label: 'ID', value: user => user.id },
@@ -46,11 +51,13 @@ const controlClass = controlBaseClass + ' px-3 py-2';
 const pageButtonClass = controlClass + ' enabled:cursor-pointer enabled:hover:bg-gray-100 disabled:opacity-50 dark:enabled:hover:bg-gray-700';
 const pageSizes = [10, 25, 50];
 
-export default function UserTable({ users }: { users: UserRow[] }) {
+export default function UserTable({ users, companies, projects }: { users: UserRow[]; companies: Company[]; projects: Project[] }) {
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [accessFilter, setAccessFilter] = useState('all');
+  const [companyId, setCompanyId] = useState(0);
+  const [projectId, setProjectId] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(pageSizes[0]);
   const [sort, setSort] = useState<{ column: Column; direction: Direction }>({
@@ -58,8 +65,11 @@ export default function UserTable({ users }: { users: UserRow[] }) {
     direction: 'descending',
   });
   const term = search.trim().toLowerCase();
+  const projectOptions = companyId ? projects.filter(project => project.companyId === companyId) : projects;
   const matchingUsers = users.filter(user =>
     (accessFilter === 'all' || user.active === (accessFilter === 'open')) &&
+    (!companyId || user.companyIds.includes(companyId)) &&
+    (!projectId || user.projectIds.includes(projectId)) &&
     [String(user.id), user.name, user.nickname, user.login, user.email]
       .some(value => value?.toLowerCase().includes(term))
   );
@@ -82,12 +92,8 @@ export default function UserTable({ users }: { users: UserRow[] }) {
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <h1 className="shrink-0 text-xl font-semibold sm:text-2xl">Пользователи</h1>
-        <button type="button" onClick={() => setCreating(true)}
-          className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 sm:ml-auto">
-          Добавить пользователя
-        </button>
         <input
           type="search"
           aria-label="Поиск пользователей"
@@ -99,6 +105,36 @@ export default function UserTable({ users }: { users: UserRow[] }) {
           }}
           placeholder="Имя, никнейм, логин, почта или ID"
         />
+        <select aria-label="Фильтр по компании" value={companyId}
+          className={controlClass + ' w-full min-w-0 max-w-56 cursor-pointer text-sm'}
+          onChange={event => {
+            const nextCompany = Number(event.target.value);
+            setCompanyId(nextCompany);
+            if (nextCompany && !projects.some(project => project.id === projectId && project.companyId === nextCompany)) {
+              setProjectId(0);
+            }
+            setPage(1);
+          }}>
+          <option value={0}>Все компании</option>
+          {companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
+        </select>
+        <select aria-label="Фильтр по проекту" value={projectId}
+          className={controlClass + ' w-full min-w-0 max-w-56 cursor-pointer text-sm'}
+          onChange={event => {
+            setProjectId(Number(event.target.value));
+            setPage(1);
+          }}>
+          <option value={0}>Все проекты</option>
+          {projectOptions.map(project => (
+            <option key={project.id} value={project.id}>
+              {project.name}{!companyId && project.companyName ? ` · ${project.companyName}` : ''}
+            </option>
+          ))}
+        </select>
+        <button type="button" onClick={() => setCreating(true)}
+          className="ml-auto rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
+          Создать
+        </button>
       </div>
       <div className="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         <div className="overflow-x-auto">
@@ -253,6 +289,8 @@ export default function UserTable({ users }: { users: UserRow[] }) {
           setCreating(false);
           setSearch('');
           setAccessFilter('all');
+          setCompanyId(0);
+          setProjectId(0);
           setPage(1);
           setSort({ column: 'registeredAt', direction: 'descending' });
         }} />

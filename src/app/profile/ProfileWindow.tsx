@@ -3,7 +3,7 @@
 import { useEffect, useRef, useId, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-type WindowProps = { title: string; width?: number; height?: number; onClose: () => void; children: ReactNode };
+type WindowProps = { title: string; width?: number; height?: number; fixedHeight?: boolean; onClose: () => void; children: ReactNode };
 const subscribe = () => () => {};
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
@@ -13,7 +13,7 @@ export default function ProfileWindow(props: WindowProps) {
   return clientReady ? <WindowFrame {...props} /> : null;
 }
 
-function WindowFrame({ title, width = 560, height = 560, onClose, children }: WindowProps) {
+function WindowFrame({ title, width = 560, height = 560, fixedHeight = false, onClose, children }: WindowProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
@@ -33,7 +33,7 @@ function WindowFrame({ title, width = 560, height = 560, onClose, children }: Wi
       const offsetY = viewport?.offsetTop ?? 0;
       dialog.style.width = `${Math.max(1, Math.min(width, viewportWidth - 16))}px`;
       const maxHeight = Math.max(1, Math.min(height, viewportHeight - 16));
-      dialog.style.height = 'auto';
+      dialog.style.height = fixedHeight ? `${maxHeight}px` : 'auto';
       dialog.style.maxHeight = `${maxHeight}px`;
       if (frameRef.current) frameRef.current.style.maxHeight = `${Math.max(1, maxHeight - 2)}px`;
       const bounds = dialog.getBoundingClientRect();
@@ -64,7 +64,7 @@ function WindowFrame({ title, width = 560, height = 560, onClose, children }: Wi
       dialog.close();
       previousFocus?.focus();
     };
-  }, [width, height]);
+  }, [width, height, fixedHeight]);
 
   return createPortal(
     <dialog
@@ -73,9 +73,9 @@ function WindowFrame({ title, width = 560, height = 560, onClose, children }: Wi
       onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
       onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
       className="fixed m-0 overflow-hidden rounded-xl border border-gray-300 bg-white p-0 text-gray-900 shadow-2xl backdrop:bg-transparent dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-      style={{ width: `min(${width}px, calc(100dvw - 16px))`, height: 'auto', right: 'auto', bottom: 'auto', maxWidth: 'none', maxHeight: `min(${height}px, calc(100dvh - 16px))`, resize: 'none' }}
+      style={{ width: `min(${width}px, calc(100dvw - 16px))`, height: fixedHeight ? `min(${height}px, calc(100dvh - 16px))` : 'auto', right: 'auto', bottom: 'auto', maxWidth: 'none', maxHeight: `min(${height}px, calc(100dvh - 16px))`, resize: 'none' }}
     >
-      <div ref={frameRef} className="flex min-h-0 flex-col" style={{ maxHeight: `min(${height - 2}px, calc(100dvh - 18px))` }}>
+      <div ref={frameRef} className={`flex min-h-0 flex-col ${fixedHeight ? 'h-full' : ''}`} style={{ maxHeight: `min(${height - 2}px, calc(100dvh - 18px))` }}>
         <header
           className="flex shrink-0 cursor-grab touch-none select-none items-center justify-between border-b border-gray-200 bg-gray-100 pl-4 active:cursor-grabbing dark:border-gray-700 dark:bg-gray-900"
           onPointerDown={event => {

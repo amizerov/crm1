@@ -2,7 +2,7 @@
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { updateEmployee } from '../../actions/actions';
-import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { query } from '@/db/connect';
 
@@ -61,6 +61,6 @@ export async function deleteEmployee(id: number) {
     throw new Error('Не удалось удалить сотрудника');
   }
   
-  // redirect вызываем ВНЕ try-catch блока
-  redirect('/employees');
+  revalidatePath('/employees');
+  return { success: true };
 }

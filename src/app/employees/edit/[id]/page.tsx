@@ -39,7 +39,6 @@ export default async function EditEmployeePage({ params }: EditEmployeePageProps
   return (
     <FormPageLayout
       title="Редактировать сотрудника"
-      subtitle={`Изменение данных сотрудника "${employee.Name}" (ID: ${employee.id})`}
       actionButton={<ButtonBack />}
     >
       <FormContainer 
