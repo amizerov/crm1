@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { getContrastTextColor } from '@/lib/colorContrast';
 import TaskDescription from './TaskDescription';
-import TaskEmailSettings from './TaskEmailSettings';
 import TiptapEditor from '../project/components/TiptapEditor';
 
 interface Task {
@@ -77,7 +76,6 @@ interface TaskDetailsTabProps {
   taskTypes: TaskType[];
   onFormDataChange: (formData: any) => void;
   onDescriptionUpdate: (description: string) => void;
-  onQuestionSaved?: () => void;
 }
 
 export default function TaskDetailsTab({
@@ -89,8 +87,7 @@ export default function TaskDetailsTab({
   employees,
   taskTypes,
   onFormDataChange,
-  onDescriptionUpdate,
-  onQuestionSaved
+  onDescriptionUpdate
 }: TaskDetailsTabProps) {
   const [isDescriptionModalOpen, setIsDescriptionModalOpen] = useState(false);
   const [modalContent, setModalContent] = useState('');
@@ -384,10 +381,6 @@ export default function TaskDetailsTab({
                 </span>
               </div>
             )}
-          </div>
-
-          <div className="my-3 shrink-0">
-            <TaskEmailSettings key={task.id} taskId={task.id} onQuestionSaved={onQuestionSaved} />
           </div>
 
           {/* Описание/Цель задачи на всю ширину */}

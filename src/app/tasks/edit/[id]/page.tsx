@@ -12,7 +12,6 @@ import TaskProperty from './TaskProperty'
 import TaskActions from './TaskActions'
 import SubtasksList from './SubtasksList'
 import TaskDocuments from './TaskDocuments'
-import TaskEmailSettings from '../../views/components/TaskEmailSettings'
 import BackButton from '@/components/ButtonBack'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -149,8 +148,6 @@ export default async function EditTaskPage({ params }: EditTaskPageProps) {
           onSubmit={handleUpdateTask}
           onDelete={handleDeleteTask}
         />
-
-        <TaskEmailSettings taskId={task.id} />
 
         {/* 2. Действия по задаче - второй компонент */}
         <TaskActions 

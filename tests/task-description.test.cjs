@@ -47,7 +47,6 @@ test('saving from the read-mode description updates the sidebar after the databa
     react: { useState: initial => [initial, () => {}] },
     '@/lib/colorContrast': {},
     './TaskDescription': { default: TaskDescription },
-    './TaskEmailSettings': { default: () => null },
     '../project/components/TiptapEditor': { default: TiptapEditor },
   });
   const sidebar = TaskDetailsTab({
