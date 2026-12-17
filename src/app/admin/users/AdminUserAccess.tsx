@@ -96,10 +96,12 @@ export default function AdminUserAccess({ userId }: { userId: number }) {
                 className={`min-w-0 flex-1 break-words py-2 pr-3 text-left ${company.owner ? 'pl-3' : 'pl-2'}`}
               >
                 <span className="block font-semibold">{company.name}</span>
-                <span className="block text-xs text-gray-600 dark:text-gray-300">
-                  {company.ownerName ? `Владелец · ${company.ownerName}` : 'Владелец не указан'}
-                  {company.owner && ' · доступ по владению'}
-                </span>
+                {(company.ownerName || company.owner) && (
+                  <span className="block text-xs text-gray-600 dark:text-gray-300">
+                    {company.ownerName}
+                    {company.owner && (company.ownerName ? ' · доступ по владению' : 'Доступ по владению')}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -111,7 +113,7 @@ export default function AdminUserAccess({ userId }: { userId: number }) {
           <span role="status" className="text-xs text-gray-600 dark:text-gray-400">{pending && 'Сохранение…'}</span>
         </div>
         <div key={selectedCompany.id} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {selectedCompany.employee && <p className="px-3 pt-2 text-xs text-gray-600 dark:text-gray-400">Пользователь — сотрудник компании</p>}
+          {selectedCompany.employee && <p className="px-3 pt-2 text-xs text-gray-600 dark:text-gray-400">Пользователь является сотрудником компании</p>}
           {selectedCompany.owner && (
             <p className="px-3 pt-2 text-xs text-gray-600 dark:text-gray-400">
               Пользователь получает доступ к компании и её проектам как владелец. Чтобы отозвать доступ, сначала смените владельца.
