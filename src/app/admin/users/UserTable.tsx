@@ -4,6 +4,8 @@ import { useState } from 'react';
 import Link from 'next/link';
 import UserAccessButton from './UserAccessButton';
 import AdminProfileDialog from './AdminProfileDialog';
+import CreateUserDialog from './CreateUserDialog';
+import VerifyUserEmailButton from './VerifyUserEmailButton';
 
 export type UserRow = {
   id: number;
@@ -46,6 +48,7 @@ const pageSizes = [10, 25, 50];
 
 export default function UserTable({ users }: { users: UserRow[] }) {
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [accessFilter, setAccessFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -79,12 +82,16 @@ export default function UserTable({ users }: { users: UserRow[] }) {
 
   return (
     <section className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="shrink-0 text-xl font-semibold sm:text-2xl">Пользователи</h1>
+        <button type="button" onClick={() => setCreating(true)}
+          className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 sm:ml-auto">
+          Добавить пользователя
+        </button>
         <input
           type="search"
           aria-label="Поиск пользователей"
-          className={controlClass + ' min-w-0 w-full max-w-sm text-sm'}
+          className={controlClass + ' w-full min-w-0 text-sm sm:w-64 lg:w-96'}
           value={search}
           onChange={event => {
             setSearch(event.target.value);
@@ -184,6 +191,9 @@ export default function UserTable({ users }: { users: UserRow[] }) {
                   <td className="p-3 [overflow-wrap:anywhere]">
                     {user.email || '—'}
                     <div className="text-xs text-gray-600 dark:text-gray-400">{emailLabels[user.emailStatus]}</div>
+                    {user.email && user.emailStatus !== 'verified' && (
+                      <VerifyUserEmailButton key={user.email} userId={user.id} email={user.email} />
+                    )}
                   </td>
                   <td className="p-3">
                     <span className={'rounded-full px-2 py-1 text-xs font-medium ' +
@@ -237,6 +247,15 @@ export default function UserTable({ users }: { users: UserRow[] }) {
           userId={selectedUserId}
           onClose={() => setSelectedUserId(current => current === selectedUserId ? null : current)}
         />
+      )}
+      {creating && (
+        <CreateUserDialog onClose={() => setCreating(false)} onCreated={() => {
+          setCreating(false);
+          setSearch('');
+          setAccessFilter('all');
+          setPage(1);
+          setSort({ column: 'registeredAt', direction: 'descending' });
+        }} />
       )}
     </section>
   );

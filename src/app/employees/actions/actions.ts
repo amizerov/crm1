@@ -39,14 +39,14 @@ export async function getRelatedUsers() {
         email,
         COALESCE(nicName, fullName, login) as displayName
       FROM [Users]
-	  where id in (select userId from Employee where companyId 
+	  where IsDeleted = 0 AND (id in (select userId from Employee where companyId
 					in (select companyId from Employee where userId=@currentUserId))
 	     or id in (select userId from User_Company where companyId 
 					in (select companyId from User_Company where userId=@currentUserId)) 
 		 or id in (select userId from Employee where companyId 
 					in (select Id from Company where ownerId=@currentUserId))
 		 or id in (select userId from User_Company where companyId 
-					in (select Id from Company where ownerId=@currentUserId))
+					in (select Id from Company where ownerId=@currentUserId)))
       ORDER BY displayName
     `, { currentUserId: currentUser.id });
 
@@ -86,7 +86,7 @@ export async function getEmployees() {
       FROM Employee e
       LEFT JOIN Company c ON e.companyId = c.id
       LEFT JOIN [Users] u ON e.userId = u.id
-      WHERE e.companyId IN (
+      WHERE ISNULL(u.IsDeleted, 0) = 0 AND e.companyId IN (
         -- Получаем компании, где текущий пользователь является сотрудником или владельцем
         SELECT DISTINCT companyId 
         FROM Employee 
@@ -160,7 +160,7 @@ export async function getEmployeesByCompany(companyId?: number) {
       FROM Employee e
       LEFT JOIN Company c ON e.companyId = c.id
       LEFT JOIN [Users] u ON e.userId = u.id
-      WHERE e.companyId = @companyId
+      WHERE e.companyId = @companyId AND ISNULL(u.IsDeleted, 0) = 0
 
       UNION
 
@@ -178,7 +178,7 @@ export async function getEmployeesByCompany(companyId?: number) {
       FROM User_Company uc
       INNER JOIN [Users] u ON uc.userId = u.id
       INNER JOIN Company c ON uc.companyId = c.id
-      WHERE uc.companyId = @companyId
+      WHERE uc.companyId = @companyId AND u.IsDeleted = 0
       AND NOT EXISTS (
         SELECT 1 FROM Employee e 
         WHERE e.companyId = uc.companyId AND e.userId = uc.userId
@@ -394,6 +394,7 @@ export async function getUsers(): Promise<{id: number, login: string, nicName: s
         login,
         nicName
       FROM [Users]
+      WHERE IsDeleted = 0
       ORDER BY nicName
     `);
     

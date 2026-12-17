@@ -19,7 +19,7 @@ export async function resendVerificationEmail(userId: number) {
         BEGIN TRANSACTION;
         DECLARE @email NVARCHAR(50), @isVerified BIT;
         SELECT @email = email, @isVerified = isVerified
-          FROM dbo.[Users] WITH (UPDLOCK, HOLDLOCK) WHERE id = @userId;
+          FROM dbo.[Users] WITH (UPDLOCK, HOLDLOCK) WHERE id = @userId AND IsDeleted = 0;
 
         IF NULLIF(@email, N'') IS NOT NULL AND COALESCE(@isVerified, 0) = 0
         BEGIN

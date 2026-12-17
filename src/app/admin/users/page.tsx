@@ -12,7 +12,7 @@ export default async function UsersPage() {
   if (admin.id !== 1) notFound();
 
   const users = await query(`SELECT id, login, fullName, nicName, email, isVerified, isAprooved, dtc
-    FROM [Users] ORDER BY dtc DESC, id DESC`);
+    FROM [Users] WHERE IsDeleted = 0 ORDER BY dtc DESC, id DESC`);
 
   const rows: UserRow[] = users.map(user => ({
     id: user.id,

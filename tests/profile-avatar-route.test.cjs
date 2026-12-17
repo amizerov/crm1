@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 
-function fixture({ signedIn = true, missing = false, userId = 42 } = {}) {
+function fixture({ signedIn = true, missing = false, userId = 42, deleted = false } = {}) {
   const reads = [];
   const dependencies = {
+    '@/db/connect': { query: async () => deleted ? [] : [{ id: 7 }] },
     '@/lib/profileAvatar': { avatarPath: userId => `avatars/user-${userId}.webp` },
     '@/lib/session': { getSession: async () => ({ isLoggedIn: signedIn, userId }) },
     'fs/promises': { readFile: async path => {
@@ -59,4 +60,7 @@ test('only the administrator can select the avatar of another account', async ()
   assert.equal((await admin.GET('?userId=7')).status, 200);
   assert.equal(admin.reads.length, 1);
   assert.match(admin.reads[0], /user-7\.webp$/);
+  const deleted = fixture({ userId: 1, deleted: true });
+  assert.equal((await deleted.GET('?userId=7')).status, 404);
+  assert.deepEqual(deleted.reads, []);
 });

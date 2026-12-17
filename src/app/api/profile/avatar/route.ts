@@ -1,6 +1,7 @@
 import { getSession } from '@/lib/session';
 import { readFile } from 'fs/promises';
 import { avatarPath } from '@/lib/profileAvatar';
+import { query } from '@/db/connect';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,10 @@ export async function GET(request: Request) {
   }
 
   try {
+    if (target !== null) {
+      const [user] = await query('SELECT id FROM [Users] WHERE id = @userId AND IsDeleted = 0', { userId });
+      if (!user) return new Response(null, { status: 404, headers });
+    }
     const file = await readFile(avatarPath(userId));
     return new Response(new Uint8Array(file), {
       headers: { ...headers, 'Content-Type': 'image/webp' },

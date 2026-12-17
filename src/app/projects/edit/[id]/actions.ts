@@ -85,7 +85,7 @@ export async function getProjectAccessEmployees(projectId: number): Promise<Proj
       INNER JOIN Employee e ON e.companyId = p.companyId
       LEFT JOIN [Users] u ON e.userId = u.id
       LEFT JOIN Project_Employee pe ON pe.projectId = p.id AND pe.employeeId = e.id
-      WHERE p.id = @projectId
+      WHERE p.id = @projectId AND ISNULL(u.IsDeleted, 0) = 0
         AND p.companyId IN (
           SELECT DISTINCT companyId
           FROM Employee
@@ -151,7 +151,8 @@ export async function updateProjectAccess(
       SELECT e.id
       FROM Employee e
       INNER JOIN Project p ON p.companyId = e.companyId
-      WHERE p.id = @projectId
+      LEFT JOIN dbo.[Users] u ON u.id = e.userId
+      WHERE p.id = @projectId AND ISNULL(u.IsDeleted, 0) = 0
     `, { projectId });
 
     const validEmployeeIds = new Set(getRows(validEmployeesResult).map((employee: any) => Number(employee.id)));
@@ -161,6 +162,10 @@ export async function updateProjectAccess(
     await query(`
       DELETE FROM Project_Employee
       WHERE projectId = @projectId
+        AND NOT EXISTS (
+          SELECT 1 FROM Employee e JOIN dbo.[Users] u ON u.id = e.userId
+          WHERE e.id = Project_Employee.employeeId AND u.IsDeleted = 1
+        )
     `, { projectId });
 
     for (const employeeId of nextEmployeeIds) {

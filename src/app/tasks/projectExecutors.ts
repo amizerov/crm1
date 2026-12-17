@@ -9,7 +9,7 @@ export function projectExecutorCondition(projectId: '@projectId' | 'Task.project
   return `(${projectId} IS NULL OR @executorId IS NULL OR EXISTS (
     SELECT 1 FROM Project p
     JOIN Employee e ON e.companyId = p.companyId
-    JOIN [Users] u ON u.id = e.userId
+    JOIN [Users] u ON u.id = e.userId AND u.IsDeleted = 0
     WHERE p.id = ${projectId} AND e.id = @executorId AND ${projectExecutorAccess}
   ))`;
 }

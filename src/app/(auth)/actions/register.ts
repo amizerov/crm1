@@ -12,11 +12,12 @@ export async function registerUser(email: string, password: string, fullName: st
 
     // 1. Проверка, существует ли пользователь
     const existingUser = await query(
-      'SELECT id, isVerified FROM [Users] WHERE login = @email',
+      'SELECT id, isVerified, IsDeleted FROM [Users] WHERE login = @email OR email = @email',
       { email }
     );
 
     if (existingUser && existingUser.length > 0) {
+      if (existingUser[0].IsDeleted) return { error: 'Учётная запись закрыта. Обратитесь к администратору.' };
       if (existingUser[0].isVerified) {
         return { error: 'Пользователь с таким email уже существует' };
       } else {
@@ -36,10 +37,12 @@ export async function registerUser(email: string, password: string, fullName: st
     const result = await query(
       `INSERT INTO [Users] (login, password, fullName, nicName, email, isVerified, isAprooved, dtc)
        OUTPUT INSERTED.id
-       VALUES (@email, @password, @fullName, @nicName, @email, 0, 0, GETDATE())`,
+       SELECT @email, @password, @fullName, @nicName, @email, 0, 0, GETDATE()
+       WHERE NOT EXISTS (SELECT 1 FROM [Users] WITH (UPDLOCK, HOLDLOCK) WHERE login = @email OR email = @email)`,
       { email, password: hashedPassword, fullName, nicName }
     );
 
+    if (!result.length) return { error: 'Пользователь с таким email уже существует' };
     const userId = result[0].id;
     console.log('👤 Users created with ID:', userId, 'email:', email, 'isVerified: 0');
 
@@ -104,7 +107,7 @@ export async function registerWithInvitation(token: string, password: string, fu
 
     // 2. Проверяем, не существует ли уже пользователь
     const existingUser = await query(
-      'SELECT id, isVerified FROM [Users] WHERE login = @email',
+      'SELECT id, isVerified FROM [Users] WHERE login = @email OR email = @email',
       { email }
     );
 
@@ -124,10 +127,12 @@ export async function registerWithInvitation(token: string, password: string, fu
     const userResult = await query(
       `INSERT INTO [Users] (login, password, fullName, nicName, email, isVerified, isAprooved, dtc)
        OUTPUT INSERTED.id
-       VALUES (@email, @password, @fullName, @nicName, @email, 1, 0, GETDATE())`,
+       SELECT @email, @password, @fullName, @nicName, @email, 1, 0, GETDATE()
+       WHERE NOT EXISTS (SELECT 1 FROM [Users] WITH (UPDLOCK, HOLDLOCK) WHERE login = @email OR email = @email)`,
       { email, password: hashedPassword, fullName, nicName }
     );
 
+    if (!userResult.length) return { error: 'Пользователь с таким email уже существует' };
     const userId = userResult[0].id;
     console.log('👤 Users created with ID:', userId, 'email:', email, 'isVerified: 1 (via invitation)');
 

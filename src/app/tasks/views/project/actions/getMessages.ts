@@ -130,7 +130,7 @@ async function emailProjectMessage(projectId: number, author: string, descriptio
     SELECT p.projectName, u.id, u.email, u.isAprooved, u.isVerified
     FROM Project p
     JOIN [Users] u ON ${projectAccessCondition('u.id')}
-    WHERE p.id = @projectId AND u.email IS NOT NULL
+    WHERE p.id = @projectId AND u.IsDeleted = 0 AND u.email IS NOT NULL
   `, { projectId });
 
   const recipients = new Map<string, string>();

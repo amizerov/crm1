@@ -137,7 +137,10 @@ export async function query(queryText: string, params: any = {}): Promise<any[]>
     console.error('Ошибка выполнения запроса:', error?.message || error);
     console.error('Запрос:', queryText);
     console.error('Параметры:', Object.fromEntries(
-      Object.entries(params).map(([key, value]) => [key, Buffer.isBuffer(value) ? `[Buffer: ${value.length} bytes]` : value])
+      Object.entries(params).map(([key, value]) => [
+        key,
+        /password/i.test(key) ? '[redacted]' : Buffer.isBuffer(value) ? `[Buffer: ${value.length} bytes]` : value,
+      ])
     ));
     throw error;
   }

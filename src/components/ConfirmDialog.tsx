@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useId } from 'react';
+import { useEffect, useRef, useId, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface ConfirmDialogOptions {
@@ -11,12 +11,13 @@ export interface ConfirmDialogOptions {
 }
 
 interface ConfirmDialogProps extends ConfirmDialogOptions {
+  children?: ReactNode;
   pending?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export default function ConfirmDialog({ title, message, confirmLabel, variant = 'danger', pending = false, onCancel, onConfirm }: ConfirmDialogProps) {
+export default function ConfirmDialog({ title, message, children, confirmLabel, variant = 'danger', pending = false, onCancel, onConfirm }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const messageId = useId();
@@ -43,6 +44,7 @@ export default function ConfirmDialog({ title, message, confirmLabel, variant = 
     >
       <h3 id={titleId} className={'m-0 break-words text-xl font-bold ' + (variant === 'danger' ? 'text-red-600 dark:text-red-400' : '')}>{title}</h3>
       {message && <p id={messageId} className="mt-4 break-words leading-relaxed text-gray-600 dark:text-gray-400">{message}</p>}
+      {children}
       <div className="mt-6 flex justify-end gap-3">
         <button type="button" autoFocus disabled={pending} onClick={onCancel} className="cursor-pointer rounded bg-gray-500 px-4 py-2 text-white transition-colors hover:bg-gray-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-600 dark:hover:bg-gray-500">Отмена</button>
         <button type="button" disabled={pending} onClick={onConfirm}

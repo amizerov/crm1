@@ -11,7 +11,7 @@ export async function getUsers(): Promise<Users[]> {
   try {
     const result = await query(`
       SELECT id, login, nicName, password
-      FROM [Users]
+      FROM [Users] WHERE IsDeleted = 0
       ORDER BY nicName
     `);
     

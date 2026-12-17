@@ -8,7 +8,7 @@ export async function refreshProjectChatPresence(projectId: number, userId: numb
 
     IF EXISTS (
       SELECT 1 FROM Project p
-      JOIN [Users] u ON u.id = @userId
+      JOIN [Users] u ON u.id = @userId AND u.IsDeleted = 0
       WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
         AND (u.id = 1 OR (u.isAprooved = 1 AND ISNULL(u.isVerified, 1) = 1))
     )
@@ -23,7 +23,8 @@ export async function refreshProjectChatPresence(projectId: number, userId: numb
         VALUES (@projectId, @connectionId, @userId, @expiresAt);
       END;
 
-      SELECT DISTINCT userId FROM dbo.ProjectChatPresence
+      SELECT DISTINCT userId FROM dbo.ProjectChatPresence presence
+      JOIN dbo.[Users] member ON member.id = presence.userId AND member.IsDeleted = 0
       WHERE projectId = @projectId AND expiresAt > @now
       ORDER BY userId;
     END;

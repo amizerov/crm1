@@ -6,7 +6,7 @@ import { taskAccessCondition as taskEmailAccess } from './taskAccess';
 export { taskEmailAccess };
 
 export const deliverableTaskEmail = `
-  u.isVerified = 1 AND (u.isAprooved = 1 OR u.id = 1) AND NULLIF(LTRIM(RTRIM(u.email)), N'') IS NOT NULL
+  u.IsDeleted = 0 AND u.isVerified = 1 AND (u.isAprooved = 1 OR u.id = 1) AND NULLIF(LTRIM(RTRIM(u.email)), N'') IS NOT NULL
 `;
 
 export async function taskEmailConfigured() {

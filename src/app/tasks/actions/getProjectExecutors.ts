@@ -17,7 +17,7 @@ export async function getProjectExecutors(projectId: number): Promise<Employee[]
       e.Name + ' (' + COALESCE(NULLIF(u.nicName, ''), NULLIF(u.fullName, ''), u.login) + ')' AS displayName
     FROM Project p
     JOIN Employee e ON e.companyId = p.companyId
-    JOIN [Users] u ON u.id = e.userId
+    JOIN [Users] u ON u.id = e.userId AND u.IsDeleted = 0
     WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
       AND ${projectExecutorAccess}
     ORDER BY e.Name, e.id

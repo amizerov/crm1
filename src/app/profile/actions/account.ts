@@ -130,7 +130,7 @@ async function findManagedUser(userId: number) {
     return null;
   }
   const [user] = await query(`SELECT id, login, nicName, fullName, email, phone, isVerified
-    FROM [Users] WHERE id = @userId`, { userId });
+    FROM [Users] WHERE id = @userId AND IsDeleted = 0`, { userId });
   return user ?? null;
 }
 

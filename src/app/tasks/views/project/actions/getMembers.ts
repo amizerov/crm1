@@ -21,7 +21,7 @@ export async function getProjectMembers(projectId: number): Promise<ProjectMembe
       COALESCE(NULLIF(LTRIM(RTRIM(u.nicName)), N''), NULLIF(LTRIM(RTRIM(u.fullName)), N''), u.login) AS name
     FROM Project p
     JOIN [Users] u ON ${projectAccessCondition('u.id')}
-    WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
+    WHERE p.id = @projectId AND u.IsDeleted = 0 AND ${projectAccessCondition('@userId')}
     ORDER BY name, u.id
   `, { projectId, userId: user.id });
 

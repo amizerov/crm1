@@ -15,7 +15,7 @@ export async function verifyEmail(token: string) {
         DECLARE @status VARCHAR(12) = 'invalid';
 
         SELECT @userId = userId FROM dbo.VerificationToken WHERE token = @token;
-        SELECT @email = email FROM dbo.[Users] WITH (UPDLOCK, HOLDLOCK) WHERE id = @userId;
+        SELECT @email = email FROM dbo.[Users] WITH (UPDLOCK, HOLDLOCK) WHERE id = @userId AND IsDeleted = 0;
         -- Recheck after locking the account so an email change can invalidate this token.
         SELECT @expiresAt = expiresAt FROM dbo.VerificationToken WHERE token = @token AND userId = @userId;
 

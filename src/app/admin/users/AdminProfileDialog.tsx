@@ -8,7 +8,8 @@ import ProfileWindow from '@/app/profile/ProfileWindow';
 import { getAdminProfileDialogData } from '@/app/profile/actions/account';
 import { notify } from '@/lib/notifications';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import { deleteAdminUser, updateAdminUserProfile } from './actions';
+import { deleteAdminUser, getAdminUserDeletionImpact, updateAdminUserProfile } from './actions';
+import type { UserDeletionImpact } from './deletionImpact';
 
 type ProfileData = NonNullable<Awaited<ReturnType<typeof getAdminProfileDialogData>>>;
 
@@ -19,7 +20,7 @@ export default function AdminProfileDialog({ userId, initialData, onClose }: {
 }) {
   const [data, setData] = useState(initialData);
   const [failed, setFailed] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [impact, setImpact] = useState<UserDeletionImpact | null>(null);
   const [deleting, startDeleting] = useTransition();
   const router = useRouter();
 
@@ -46,16 +47,34 @@ export default function AdminProfileDialog({ userId, initialData, onClose }: {
   const user = data?.user;
   const name = user?.fullName?.trim() || user?.nicName?.trim() || user?.login?.trim() || user?.email?.trim();
 
-  function removeUser() {
+  function prepareDelete() {
+    if (deleting) return;
     startDeleting(async () => {
       try {
-        const result = await deleteAdminUser(userId);
-        if (result.error) {
+        const result = await getAdminUserDeletionImpact(userId);
+        if ('impact' in result) setImpact(result.impact);
+        else if ('error' in result) notify(result.error);
+      } catch {
+        notify('Не удалось проверить последствия удаления');
+      }
+    });
+  }
+
+  function removeUser() {
+    if (!impact || deleting) return;
+    startDeleting(async () => {
+      try {
+        const result = await deleteAdminUser(userId, impact.signature);
+        if ('error' in result) {
           notify(result.error);
           return;
         }
-        if (result.avatarError) notify(result.avatarError);
-        else notify('Пользователь удалён', 'success');
+        if ('impact' in result) {
+          setImpact(result.impact);
+          notify('Список затронутых проектов или компаний изменился. Проверьте его и подтвердите удаление снова.');
+          return;
+        }
+        notify('Пользователь удалён', 'success');
         close();
       } catch {
         notify('Не удалось удалить пользователя');
@@ -73,18 +92,50 @@ export default function AdminProfileDialog({ userId, initialData, onClose }: {
             saveProfile={formData => updateAdminUserProfile(userId, formData)}
             onCancel={close}
             onSaved={close}
-            onDelete={userId === 1 ? undefined : () => setConfirmDelete(true)}
+            onDelete={userId === 1 ? undefined : prepareDelete}
           />
         </ProfileAccountSettings>
       ) : !failed && <p role="status" className="p-5 text-sm">Загрузка профиля…</p>}
-      {confirmDelete && (
+      {impact && (
         <ConfirmDialog
           title="Удалить пользователя?"
-          message={`Учётная запись «${name || `№${userId}`}» будет удалена без возможности восстановления.`}
+          message={`Доступ пользователя «${name || `№${userId}`}» будет закрыт. Связанные задачи и история сохранятся.`}
           pending={deleting}
-          onCancel={() => setConfirmDelete(false)}
+          onCancel={() => setImpact(null)}
           onConfirm={removeUser}
-        />
+        >
+          <div className="mt-4 space-y-3 break-words text-sm">
+            {impact.companies.length > 0 && (
+              <section>
+                <h4 className="font-semibold">Компании и отделы без действующего владельца</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {impact.companies.map(company => (
+                    <li key={company.id}>{company.name || 'Компания'} (№{company.id})</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {impact.projects.length > 0 && (
+              <section>
+                <h4 className="font-semibold">Проекты</h4>
+                <ul className="mt-1 list-disc space-y-2 pl-5">
+                  {impact.projects.map(project => (
+                    <li key={project.id}>
+                      {project.name || 'Проект'} (№{project.id}){project.companyName && ` · ${project.companyName}`}
+                      <p className="text-gray-600 dark:text-gray-400">
+                        {project.otherAccess ? 'Другие пользователи сохранят доступ.' : 'Пользователей с доступом не останется.'}
+                        {project.owner ? ' Владелец компании потеряет доступ.' : project.creator ? ' Авторство проекта сохранится.' : ''}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {impact.companies.length === 0 && impact.projects.length === 0 && (
+              <p className="text-gray-600 dark:text-gray-400">Рисков для доступа к компаниям и проектам не найдено.</p>
+            )}
+          </div>
+        </ConfirmDialog>
       )}
     </ProfileWindow>
   );

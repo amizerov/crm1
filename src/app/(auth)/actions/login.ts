@@ -38,7 +38,7 @@ export async function loginAction(formData: FormData) {
     const userResult = await query(`
       SELECT id, login, nicName, password, isVerified, isAprooved
       FROM [Users] 
-      WHERE login = @login
+      WHERE login = @login AND IsDeleted = 0
     `, { login });
     
     if (userResult.length === 0) {
@@ -211,7 +211,7 @@ export async function getCurrentUser() {
         e.companyId as employeeCompanyId
       FROM [Users] u
       LEFT JOIN Employee e ON u.id = e.userId
-      WHERE u.id = @userId
+      WHERE u.id = @userId AND u.IsDeleted = 0
     `, { userId });
     
     if (result.length === 0) {

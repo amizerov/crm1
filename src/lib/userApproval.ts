@@ -6,6 +6,6 @@ export function hasUserAccess(user: { id: number; isAprooved?: unknown; isVerifi
 }
 
 export async function getUserAccess(userId: number) {
-  const users = await query('SELECT id, isVerified, isAprooved FROM [Users] WHERE id = @userId', { userId });
+  const users = await query('SELECT id, isVerified, isAprooved FROM [Users] WHERE id = @userId AND IsDeleted = 0', { userId });
   return users.length > 0 && hasUserAccess(users[0]);
 }
