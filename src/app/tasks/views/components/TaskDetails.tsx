@@ -54,10 +54,11 @@ interface TaskDetailsPanelProps {
   currentUserId: number;
   onClose: () => void;
   onTaskUpdated?: () => void;
+  onDescriptionSaved: (taskId: number, description: string) => void;
   onTaskDeleted?: (taskId: number) => void;
 }
 
-export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onTaskDeleted }: TaskDetailsPanelProps) {
+export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted }: TaskDetailsPanelProps) {
   // Вспомогательная функция для форматирования дат для полей ввода
   const formatDateForInput = useCallback((dateInput?: string | Date | null) => {
     if (!dateInput) return '';
@@ -688,6 +689,10 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             employees={employees}
             taskTypes={taskTypes}
             onFormDataChange={setFormData}
+            onDescriptionUpdate={description => {
+              setTask(previous => previous.id === task.id ? { ...previous, description } : previous);
+              onDescriptionSaved(task.id, description);
+            }}
             onQuestionSaved={() => {
               void getTaskActions(task.id).then(updatedActions => {
                 if (actionsTaskId.current === task.id) setActions(updatedActions);

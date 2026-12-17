@@ -16,6 +16,7 @@ test('only an actual status change emails eligible recipients once per address',
   const jobs = [];
   const sent = [];
   const { notifyTaskStatusChange } = load('src/app/tasks/taskEmail.ts', {
+    './taskAccess': load('src/app/tasks/taskAccess.ts'),
     'next/server': { after: job => jobs.push(job) },
     '@/db/connect': { query: async (sql, params) => {
       if (sql.includes('OBJECT_ID')) return [{ tableId: 1 }];

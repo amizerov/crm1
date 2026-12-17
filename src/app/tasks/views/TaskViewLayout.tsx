@@ -349,6 +349,14 @@ export default function TaskViewLayout({
     }
   };
 
+  const handleDescriptionSaved = (taskId: number, description: string) => {
+    const updateDescription = (task: Task) => task.id === taskId ? { ...task, description } : task;
+    setSelectedTask(current => current && updateDescription(current));
+    setTasks(current => current.map(updateDescription));
+    setAllTasks(current => current.map(updateDescription));
+    setExpandedKanban(current => current && { ...current, tasks: current.tasks.map(updateDescription) });
+  };
+
   // Рендерим основной контент в зависимости от вида
   const renderMainContent = () => {
     if (isInitialLoading) {
@@ -453,6 +461,7 @@ export default function TaskViewLayout({
           currentUserId={currentUserId}
           onClose={handleClosePanel}
           onTaskUpdated={handleRefreshTasks}
+          onDescriptionSaved={handleDescriptionSaved}
           onTaskDeleted={handleTaskDeleted}
         />
       )}

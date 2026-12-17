@@ -4,13 +4,14 @@ import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState } from 'react';
 import TiptapEditor from '../project/components/TiptapEditor';
 import { updateTaskDescription } from '../../actions/updateTaskDescription';
+import { notify } from '@/lib/notifications';
 
 interface TaskDescriptionProps {
   taskId: number;
   projectId: number;
   taskName: string;
   description: string;
-  onDescriptionUpdate?: (newDescription: string) => void;
+  onDescriptionUpdate: (newDescription: string) => void;
   isEditable?: boolean;
 }
 
@@ -36,14 +37,16 @@ export default function TaskDescription({
       const result = await updateTaskDescription(taskId, content);
       
       if (result.success) {
+        setContent(result.description);
+        onDescriptionUpdate(result.description);
         setIsEditing(false);
-        onDescriptionUpdate?.(content);
+        notify(result.message, 'success');
       } else {
-        alert(result.message || 'Ошибка сохранения описания');
+        notify(result.message);
       }
     } catch (error) {
       console.error('Ошибка сохранения описания:', error);
-      alert('Ошибка сохранения описания');
+      notify('Ошибка сохранения описания');
     } finally {
       setIsSaving(false);
     }
@@ -62,6 +65,7 @@ export default function TaskDescription({
   const requestConfirmation = useConfirmation();
 
   const closeModal = async () => {
+    if (isSaving) return;
     if (isEditing) {
       if (await requestConfirmation({
         title: 'Закрыть без сохранения?',
@@ -158,6 +162,7 @@ export default function TaskDescription({
                 )}
                 <button
                   onClick={closeModal}
+                  disabled={isSaving}
                   className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors cursor-pointer"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -76,6 +76,7 @@ interface TaskDetailsTabProps {
   employees: Employee[];
   taskTypes: TaskType[];
   onFormDataChange: (formData: any) => void;
+  onDescriptionUpdate: (description: string) => void;
   onQuestionSaved?: () => void;
 }
 
@@ -88,6 +89,7 @@ export default function TaskDetailsTab({
   employees,
   taskTypes,
   onFormDataChange,
+  onDescriptionUpdate,
   onQuestionSaved
 }: TaskDetailsTabProps) {
   const [isDescriptionModalOpen, setIsDescriptionModalOpen] = useState(false);
@@ -390,10 +392,12 @@ export default function TaskDetailsTab({
 
           {/* Описание/Цель задачи на всю ширину */}
           <TaskDescription
+            key={task.id}
             taskId={task.id}
             projectId={task.projectId || 0}
             taskName={task.taskName}
             description={task.description || ''}
+            onDescriptionUpdate={onDescriptionUpdate}
             isEditable={true}
           />
         </div>

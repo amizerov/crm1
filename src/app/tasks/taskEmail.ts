@@ -1,22 +1,9 @@
 import { after } from 'next/server';
 import { query } from '@/db/connect';
 import { sendEmail } from '@/lib/email';
+import { taskAccessCondition as taskEmailAccess } from './taskAccess';
 
-// Task t and the user expression must be supplied by the calling query.
-export function taskEmailAccess(user: '@actorId' | 'u.id') {
-  return `(
-    (t.companyId IS NULL AND t.projectId IS NULL AND t.userId = ${user})
-    OR EXISTS (SELECT 1 FROM Company c WHERE c.id = t.companyId AND c.ownerId = ${user})
-    OR (t.projectId IS NULL AND (
-      EXISTS (SELECT 1 FROM User_Company uc WHERE uc.companyId = t.companyId AND uc.userId = ${user})
-      OR EXISTS (SELECT 1 FROM Employee e WHERE e.companyId = t.companyId AND e.userId = ${user})
-    ))
-    OR EXISTS (
-      SELECT 1 FROM Project_Employee pe JOIN Employee e ON e.id = pe.employeeId
-      WHERE pe.projectId = t.projectId AND e.companyId = t.companyId AND e.userId = ${user}
-    )
-  )`;
-}
+export { taskEmailAccess };
 
 export const deliverableTaskEmail = `
   u.isVerified = 1 AND (u.isAprooved = 1 OR u.id = 1) AND NULLIF(LTRIM(RTRIM(u.email)), N'') IS NOT NULL
