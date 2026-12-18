@@ -185,6 +185,21 @@ body {
   }
 }
 
+@keyframes kanban-card-sway {
+  0%, 25%, 100% {
+    rotate: 3deg;
+  }
+  50%, 75% {
+    rotate: -3deg;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kanban-card-selected {
+    animation: kanban-card-sway 10s ease-in-out infinite;
+  }
+}
+
 /* Простой кастомный скроллбар */
 @layer utilities {
   /* Скрываем webkit скроллбары */

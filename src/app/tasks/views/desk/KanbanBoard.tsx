@@ -393,12 +393,17 @@ export default function KanbanBoard({
     
     const target = e.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
+    const isSelected = selectedTaskId === task.id;
+    const width = isSelected ? target.offsetWidth : rect.width;
+    const height = isSelected ? target.offsetHeight : rect.height;
+    const left = rect.left + (rect.width - width) / 2;
+    const top = rect.top + (rect.height - height) / 2;
     
     setDraggedTask(task);
     setIsDragging(true);
     setDragOffset({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top
+      x: e.clientX - left,
+      y: e.clientY - top
     });
     setDragPosition({
       x: e.clientX,
@@ -407,7 +412,7 @@ export default function KanbanBoard({
     
     // Сохраняем размеры элемента
     draggedElementRef.current = target.cloneNode(true) as HTMLDivElement;
-    draggedElementRef.current.style.width = rect.width + 'px';
+    draggedElementRef.current.style.width = width + 'px';
     
     e.preventDefault();
   };

@@ -63,16 +63,23 @@ export default function TaskCard({
   isCompleted,
   blockers
 }: TaskCardProps) {
+  const isDragged = isDragging && draggedTask?.id === task.id;
+  const isSelected = selectedTaskId === task.id && !isDragged;
+
   // Определяем стиль карточки на основе типа задачи
   const getCardStyle = () => {
     const baseStyle = {
       borderRadius: '8px',
       padding: '10px',
-      boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)',
+      boxShadow: isSelected
+        ? '0 12px 22px -8px rgba(0, 0, 0, 0.35)'
+        : '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)',
       border: '2px solid #e5e7eb', // Всегда серый бордер
       cursor: 'pointer',
-      transition: 'all 0.2s',
+      transition: 'box-shadow 0.2s, border-color 0.2s, opacity 0.2s',
       position: 'relative' as const,
+      rotate: isSelected ? '3deg' : undefined,
+      zIndex: isSelected ? 1 : undefined,
       userSelect: 'none' as const
     };
 
@@ -104,10 +111,10 @@ export default function TaskCard({
         ${task.typeColor ? '' : 'bg-white dark:bg-gray-700'}
         hover:shadow-md
         ${
-          draggedTask?.id === task.id && isDragging
+          isDragged
             ? 'opacity-30'
-            : selectedTaskId === task.id
-              ? '!border-blue-500 !border-4 ring-2 ring-blue-200 dark:ring-blue-800'
+            : isSelected
+              ? 'kanban-card-selected !border-blue-500 !border-4 ring-2 ring-blue-200 dark:ring-blue-800'
               : isUpdating
                 ? '!border-green-500 !border-4 ring-2 ring-green-200 dark:ring-green-800'
                 : 'hover:border-gray-400 dark:hover:border-gray-500'
