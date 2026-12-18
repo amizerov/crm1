@@ -652,38 +652,35 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
               </div>
               
               {/* Кнопки управления */}
-              <div className="flex items-center gap-2">
+              <div role="group" aria-label="Действия с задачей"
+                className="flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 shadow-xs dark:border-slate-600 dark:bg-slate-800">
                 <button
+                  type="button"
                   onClick={() => setIsEditing(true)}
-                  className="
-                    w-8 h-8 
-                    bg-slate-600 hover:bg-slate-700 
-                    text-white 
-                    rounded 
-                    flex items-center justify-center
-                    transition-colors 
-                    cursor-pointer
-                  "
-                  title="Редактировать"
+                  className="grid size-8 cursor-pointer place-items-center rounded-md text-slate-600 transition-colors hover:bg-slate-200 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-slate-500 active:bg-slate-300 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white dark:active:bg-slate-600"
+                  title="Редактировать задачу"
+                  aria-label="Редактировать задачу"
                 >
-                  ✏️
+                  <svg className="size-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
+                    <path d="m17 3 4 4-10 10-5 1 1-5L17 3Z" />
+                  </svg>
                 </button>
+                <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-600" />
                 <button
+                  type="button"
                   onClick={() => setShowDeleteModal(true)}
                   disabled={isSaving}
-                  className="
-                    w-8 h-8 
-                    bg-rose-600 hover:bg-rose-700 
-                    disabled:bg-rose-400 disabled:cursor-not-allowed
-                    text-white 
-                    rounded 
-                    flex items-center justify-center
-                    transition-colors 
-                    cursor-pointer
-                  "
+                  className="grid size-8 cursor-pointer place-items-center rounded-md text-rose-700 transition-colors enabled:hover:bg-rose-100 enabled:hover:text-rose-800 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-rose-500 enabled:active:bg-rose-200 disabled:cursor-not-allowed disabled:opacity-50 dark:text-rose-300 dark:enabled:hover:bg-rose-950 dark:enabled:hover:text-rose-200 dark:enabled:active:bg-rose-900"
                   title="Удалить задачу"
+                  aria-label="Удалить задачу"
+                  aria-haspopup="dialog"
                 >
-                  🗑️
+                  <svg className="size-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                  </svg>
                 </button>
               </div>
             </>

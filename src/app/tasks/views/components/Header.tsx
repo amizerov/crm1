@@ -12,9 +12,6 @@ interface NavigationHeaderProps {
   onToggleLeftPanel: () => void;
   currentView?: TaskViewMode;
   onViewChange?: (view: TaskViewMode) => void;
-  showHiddenColumns?: boolean;
-  isLoadingHiddenColumns?: boolean;
-  onToggleHiddenColumns?: () => void;
 }
 
 export default function Header({
@@ -23,10 +20,7 @@ export default function Header({
   isLeftPanelVisible,
   onToggleLeftPanel,
   currentView = 'desk',
-  onViewChange,
-  showHiddenColumns,
-  isLoadingHiddenColumns,
-  onToggleHiddenColumns
+  onViewChange
 }: NavigationHeaderProps) {
   const [showHelp, setShowHelp] = useState(false);
   const { toggleTheme } = useTheme();
@@ -165,13 +159,6 @@ export default function Header({
         )}
       </div>
       <div className="flex items-center gap-2 flex-wrap">
-        {isDeskView && onToggleHiddenColumns && (
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-            <input type="checkbox" checked={showHiddenColumns} onChange={onToggleHiddenColumns} />
-            Показать скрытые колонки
-            {isLoadingHiddenColumns && <span role="status">Загрузка…</span>}
-          </label>
-        )}
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={() => setShowHelp(true)} aria-label="Открыть справку" aria-haspopup="dialog" title="Справка" className="flex h-8 w-8 items-center justify-center rounded bg-gray-200 text-lg font-semibold text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600">?</button>
           <button

@@ -5,6 +5,7 @@ import { getContrastTextColor } from '@/lib/colorContrast';
 import TaskDescription from './TaskDescription';
 import SubtaskProgress, { type SubtaskCounts } from './SubtaskProgress';
 import DeadlineDate from './DeadlineDate';
+import PriorityFire from './PriorityFire';
 import TiptapEditor from '../project/components/TiptapEditor';
 
 interface Task {
@@ -341,9 +342,16 @@ export default function TaskDetailsTab({
                 {/* Приоритет */}
                 <div className="flex items-center gap-3">
                   <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Приоритет:</span>
-                  <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-medium ${task.priorityName ? getPriorityColor(task.priorityName) : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}`}>
-                    {task.priorityName || 'Не указан'}
-                  </span>
+                  {task.priorityName === 'Караул' ? (
+                    <span className="relative inline-block rounded border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-orange-950 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-200">
+                      Караул
+                      <PriorityFire className="pointer-events-none absolute -top-2 -right-3 size-5 text-sm" />
+                    </span>
+                  ) : (
+                    <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-medium ${task.priorityName ? getPriorityColor(task.priorityName) : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}`}>
+                      {task.priorityName || 'Не указан'}
+                    </span>
+                  )}
                 </div>
 
                 {/* Тип задачи */}

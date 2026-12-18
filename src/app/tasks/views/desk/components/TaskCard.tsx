@@ -5,6 +5,7 @@ import { getContrastTextColor } from '@/lib/colorContrast';
 import { getPriorityBadgeColor } from './taskUtils';
 import { formatShortTaskDate } from '../../taskDates';
 import DeadlineDate from '../../components/DeadlineDate';
+import PriorityFire from '../../components/PriorityFire';
 import { dependencyLabels, type TaskDependency } from '../../../taskDependencies';
 import SubtaskProgress, { type SubtaskCounts } from '../../components/SubtaskProgress';
 
@@ -89,6 +90,7 @@ export default function TaskCard({
   };
 
   const cardStyle = getCardStyle();
+  const isCritical = task.priorityName === 'Караул';
   const activeBlockers = isCompleted ? undefined : blockers;
 
   return (
@@ -112,7 +114,11 @@ export default function TaskCard({
         }
       `}
     >
-      {task.priorityName && (
+      {isCritical ? (
+        <span title="Приоритет: Караул" role="img" aria-label="Приоритет: Караул" className="absolute top-1 right-1.5">
+          <PriorityFire className="size-7 text-lg" />
+        </span>
+      ) : task.priorityName && (
         <span
           title={`Приоритет: ${task.priorityName}`}
           aria-label={`Приоритет: ${task.priorityName}`}
@@ -123,7 +129,7 @@ export default function TaskCard({
 
       {/* Индикатор обновления */}
       {isUpdating && (
-        <div className="absolute top-2 right-7">
+        <div className={`absolute top-2 ${isCritical ? 'right-9' : 'right-7'}`}>
           <div className="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
         </div>
       )}
@@ -131,7 +137,7 @@ export default function TaskCard({
       {/* Название задачи */}
       <h4
         title={task.taskName}
-        className={`m-0 mb-1.5 text-[13px] leading-[18px] font-medium line-clamp-3 break-words ${isUpdating ? 'pr-10' : task.priorityName ? 'pr-5' : ''} ${task.typeColor ? '' : 'text-gray-900 dark:text-gray-100'}`}
+        className={`m-0 mb-1.5 text-[13px] leading-[18px] font-medium line-clamp-3 break-words ${isUpdating ? (isCritical ? 'pr-12' : 'pr-10') : isCritical ? 'pr-7' : task.priorityName ? 'pr-5' : ''} ${task.typeColor ? '' : 'text-gray-900 dark:text-gray-100'}`}
       >
         {task.taskName}
       </h4>

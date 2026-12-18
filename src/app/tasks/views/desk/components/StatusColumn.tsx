@@ -1,6 +1,6 @@
 'use client';
 
-import { MouseEvent, useEffect, useRef, useState, useCallback } from 'react';
+import { MouseEvent, useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
 import TaskCard from './TaskCard';
 import type { SubtaskCounts } from '../../components/SubtaskProgress';
 import type { TaskDependency } from '../../../taskDependencies';
@@ -30,6 +30,8 @@ interface Task {
 interface Status {
   id: number;
   status: string;
+  displayName?: string;
+  hidden?: boolean;
 }
 
 interface InsertPosition {
@@ -39,6 +41,7 @@ interface InsertPosition {
 
 interface StatusColumnProps {
   status: Status;
+  optionsMenu?: ReactNode;
   tasks: Task[];
   isPending: boolean;
   dragOverStatus: number | null;
@@ -68,6 +71,7 @@ interface StatusColumnProps {
 
 export default function StatusColumn({
   status,
+  optionsMenu,
   tasks,
   isPending,
   dragOverStatus,
@@ -180,13 +184,16 @@ export default function StatusColumn({
     >
       {/* Заголовок колонки */}
       <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-gray-900 dark:text-gray-100">
-            {status.status}
+        <div className="flex items-center gap-2">
+          <h3 className="min-w-0 flex-1 truncate font-semibold text-gray-900 dark:text-gray-100"
+            title={status.displayName ?? status.status}>
+            {status.displayName ?? status.status}
           </h3>
-          <span className="text-sm text-gray-500 dark:text-gray-400 bg-gray-200 dark:bg-gray-700 px-2 py-1 rounded">
+          {status.hidden && <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">Скрыта</span>}
+          <span className="shrink-0 rounded bg-gray-200 px-2 py-1 text-sm text-gray-500 dark:bg-gray-700 dark:text-gray-400">
             {tasks.length}
           </span>
+          {optionsMenu}
         </div>
       </div>
 

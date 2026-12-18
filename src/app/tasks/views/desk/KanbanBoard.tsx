@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition, useEffect, useRef } from 'react';
+import { useState, useTransition, useEffect, useRef, type ReactNode } from 'react';
 import { notify } from '@/lib/notifications';
 import { quickAddTask } from '../../actions/quickAddTask';
 import { updateTaskStatus } from '../../actions/updateTaskStatus';
@@ -39,6 +39,8 @@ interface Task {
 interface Status {
   id: number;
   status: string;
+  displayName?: string;
+  hidden?: boolean;
 }
 
 function compareTaskOrder(a: Task, b: Task) {
@@ -48,6 +50,8 @@ function compareTaskOrder(a: Task, b: Task) {
 interface KanbanBoardProps {
   tasks: Task[];
   statuses: Status[];
+  boardOptions?: ReactNode;
+  renderColumnOptions?: (statusId: number, index: number) => ReactNode;
   onTaskClick: (task: Task) => void;
   isPending: boolean;
   companyId?: number;
@@ -66,6 +70,8 @@ interface KanbanBoardProps {
 export default function KanbanBoard({ 
   tasks, 
   statuses, 
+  boardOptions,
+  renderColumnOptions,
   onTaskClick,
   isPending,
   companyId,
@@ -581,6 +587,7 @@ export default function KanbanBoard({
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${statuses.length}, minmax(240px, 320px))`,
+          gridAutoColumns: 'max-content',
           gap: '1rem',
           gridAutoFlow: 'column',
           gridTemplateRows: '1fr',
@@ -590,10 +597,11 @@ export default function KanbanBoard({
           minWidth: 'fit-content'
         }}
       >
-        {tasksByStatus.map(({ status, tasks: statusTasks }) => (
+        {tasksByStatus.map(({ status, tasks: statusTasks }, index) => (
           <StatusColumn
             key={status.id}
             status={status}
+            optionsMenu={renderColumnOptions?.(status.id, index)}
             tasks={statusTasks}
             isPending={isPending}
             dragOverStatus={insertPosition?.statusId ?? null}
@@ -627,6 +635,7 @@ export default function KanbanBoard({
             onKeyDown={handleKeyDown}
           />
         ))}
+        {boardOptions && <div className="mt-4 self-start">{boardOptions}</div>}
       </div>
 
       {/* Плавающая карточка при перетаскивании */}
