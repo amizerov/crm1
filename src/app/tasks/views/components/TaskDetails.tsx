@@ -149,6 +149,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   
   // Обновляем formData при изменении task
   useEffect(() => {
+    if (isEditing) return;
     setFormData({
       taskName: task.taskName,
       description: task.description || '',
@@ -159,7 +160,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
       startDate: formatDateForInput(task.startDate),
       dedline: formatDateForInput(task.dedline)
     });
-  }, [task, formatDateForInput]);
+  }, [task, formatDateForInput, isEditing]);
   const [statuses, setStatuses] = useState<Array<{id: number; status: string}>>([]);
   const [priorities, setPriorities] = useState<Array<{id: number; priority: string}>>([]);
   const [employeeOptions, setEmployeeOptions] = useState<{

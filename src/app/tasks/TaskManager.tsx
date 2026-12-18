@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useMemo, useEffect, useTransition } from 'react';
+import { useState, useMemo, useEffect, useCallback, useTransition } from 'react';
 import Link from 'next/link';
 import TaskTable from './TaskTable';
 import TaskFilters from './TaskFilters';
 import CompanySelector from '@/components/CompanySelector';
 import { taskUtils, type Task, type FilterType } from './taskUtils';
-import { getCompleted } from './actions/getCompleted';
 import { getTasks } from './actions/getTasks';
+import { useTaskPolling, type TaskSnapshot } from './useTaskPolling';
 
 interface UserCompany {
   id: number;
@@ -28,12 +28,17 @@ export type SortConfig = {
   direction: 'asc' | 'desc';
 } | null;
 
-export default function TaskManager({ tasks: initialTasks, userId, executorId, executorName, userCompanies }: TaskManagerProps) {
+export default function TaskManager({ tasks: initialTasks, userId, userCompanies }: TaskManagerProps) {
   const [currentTasks, setCurrentTasks] = useState<Task[]>(initialTasks);
   const [selectedCompanyId, setSelectedCompanyId] = useState<number>(0);
   const [currentFilter, setCurrentFilter] = useState<FilterType>('all');
   const [sortConfig, setSortConfig] = useState<SortConfig>(null);
   const [isPending, startTransition] = useTransition();
+  const applyTaskSnapshot = useCallback(({ tasks }: TaskSnapshot) => {
+    setCurrentTasks(current => JSON.stringify(current) === JSON.stringify(tasks) ? current : tasks);
+  }, []);
+
+  useTaskPolling(selectedCompanyId, !isPending, false, applyTaskSnapshot);
 
   // При загрузке компонента проверяем localStorage
   useEffect(() => {
@@ -63,26 +68,6 @@ export default function TaskManager({ tasks: initialTasks, userId, executorId, e
     });
   };
 
-  // Обработчик изменения фильтра
-  const handleFilterChange = async (filter: FilterType) => {
-    console.log('Изменяется фильтр на:', filter);
-    setCurrentFilter(filter);
-    
-    if (filter === 'completed') {
-      // Загружаем только выполненные задачи
-      try {
-        const completedTasks = await getCompleted(executorId);
-        setCurrentTasks(completedTasks);
-      } catch (error) {
-        console.error('Ошибка при загрузке выполненных задач:', error);
-      }
-    } else {
-      // Возвращаемся к исходному набору активных задач
-      console.log('Возвращаемся к исходным задачам:', initialTasks.length);
-      setCurrentTasks(initialTasks);
-    }
-  };
-
   // Подсчитываем задачи по категориям
   const tasksCount = useMemo(() => {
     console.log('Подсчитываем категории для задач:', currentTasks.length, currentTasks);
@@ -93,21 +78,13 @@ export default function TaskManager({ tasks: initialTasks, userId, executorId, e
   const processedTasks = useMemo(() => {
     console.log('Фильтруем задачи:', currentFilter, 'из', currentTasks.length);
     
-    let filtered;
-    
-    // Если фильтр 'completed' и мы уже загрузили выполненные задачи, не фильтруем их снова
-    if (currentFilter === 'completed' && currentTasks !== initialTasks) {
-      filtered = currentTasks; // Используем уже загруженные выполненные задачи как есть
-    } else {
-      // Для всех остальных фильтров используем стандартную фильтрацию
-      filtered = taskUtils.filterTasks(currentTasks, currentFilter, userId);
-    }
+    const filtered = taskUtils.filterTasks(currentTasks, currentFilter, userId);
     
     console.log('После фильтрации:', filtered.length, filtered);
     
     // Затем сортируем, если есть конфигурация сортировки
     if (sortConfig) {
-      filtered = filtered.sort((a, b) => {
+      return [...filtered].sort((a, b) => {
         const aValue = a[sortConfig.field as keyof Task] || '';
         const bValue = b[sortConfig.field as keyof Task] || '';
         
@@ -231,7 +208,7 @@ export default function TaskManager({ tasks: initialTasks, userId, executorId, e
 
       {/* Фильтры */}
       <TaskFilters
-        onFilterChange={handleFilterChange}
+        onFilterChange={setCurrentFilter}
         currentFilter={currentFilter}
         tasksCount={tasksCount}
       />

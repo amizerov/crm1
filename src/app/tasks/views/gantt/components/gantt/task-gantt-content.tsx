@@ -141,9 +141,7 @@ export const TaskGanttContent = ({
             newChangedTask,
             newChangedTask.barChildren
           );
-          if (result !== undefined) {
-            operationSuccess = result;
-          }
+          operationSuccess = result !== false;
         } catch (error) {
           operationSuccess = false;
         }
@@ -153,9 +151,7 @@ export const TaskGanttContent = ({
             newChangedTask,
             newChangedTask.barChildren
           );
-          if (result !== undefined) {
-            operationSuccess = result;
-          }
+          operationSuccess = result !== false;
         } catch (error) {
           operationSuccess = false;
         }

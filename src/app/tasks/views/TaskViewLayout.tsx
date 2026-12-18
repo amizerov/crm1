@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useTransition } from 'react';
+import { useState, useEffect, useMemo, useCallback, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { getTasks, getAllTasks } from '../actions/getTasks';
 import { getProjectsByCompanyForFilter } from '../actions/getProjects';
@@ -20,6 +20,7 @@ import { StatusTask } from '@/app/projects/actions/statusActions';
 import { filterTasksByEmployees } from '@/lib/taskFilters';
 import { notify } from '@/lib/notifications';
 import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
+import { useTaskPolling, type TaskSnapshot } from '../useTaskPolling';
 
 interface Task {
   id: number;
@@ -73,8 +74,8 @@ export default function TaskViewLayout({
 }: TaskViewLayoutProps) {
   const router = useRouter();
   // Общее состояние для всех видов
-  const [tasks, setTasks] = useState<Task[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [currentStatuses, setCurrentStatuses] = useState<StatusTask[]>([]);
   
   // Инициализация с первой компанией, если она есть
@@ -102,6 +103,25 @@ export default function TaskViewLayout({
   const projectAvailable = !isInitialLoading && projects.some(project => project.id === selectedProjectId);
   const selectedCompany = userCompanies.find(company => company.id === selectedCompanyId);
   const loadExpandedKanban = projectAvailable && currentView === 'desk' && showHiddenColumns && hasHiddenColumns;
+  const tasks = useMemo(() => allTasks.filter(task => task.projectId === selectedProjectId), [allTasks, selectedProjectId]);
+
+  const applyTaskSnapshot = useCallback(({ tasks, expandedTasks }: TaskSnapshot) => {
+    setAllTasks(current => JSON.stringify(current) === JSON.stringify(tasks) ? current : tasks);
+    if (expandedTasks) {
+      setExpandedKanban(current =>
+        current?.companyId === selectedCompanyId && JSON.stringify(current.tasks) === JSON.stringify(expandedTasks)
+          ? current
+          : { companyId: selectedCompanyId, tasks: expandedTasks }
+      );
+    }
+    setSelectedTask(current => {
+      if (!current) return null;
+      const updated = (expandedTasks ?? tasks).find(task => task.id === current.id && task.projectId === selectedProjectId);
+      return updated && JSON.stringify(updated) === JSON.stringify(current) ? current : updated ?? null;
+    });
+  }, [selectedCompanyId, selectedProjectId]);
+
+  useTaskPolling(selectedCompanyId, projectAvailable && !isPending, loadExpandedKanban, applyTaskSnapshot, refreshVersion);
 
   useEffect(() => {
     if (!loadExpandedKanban) return;
@@ -122,7 +142,7 @@ export default function TaskViewLayout({
       });
 
     return () => { cancelled = true; };
-  }, [loadExpandedKanban, selectedCompanyId, allTasks]);
+  }, [loadExpandedKanban, selectedCompanyId]);
 
   const expandedTasks = loadExpandedKanban && expandedKanban?.companyId === selectedCompanyId
     ? expandedKanban.tasks
@@ -190,7 +210,6 @@ export default function TaskViewLayout({
     setProjects(companyProjects);
     if (companyProjects.length === 0) {
       setSelectedProjectId(0);
-      setTasks([]);
       setAllTasks([]);
       setCurrentStatuses([]);
       return;
@@ -199,13 +218,12 @@ export default function TaskViewLayout({
     const newTasks = await getTasks(undefined, companyId);
     setAllTasks(newTasks);
     const project = companyProjects.find(item => item.id === Number(savedProjectId)) ?? companyProjects[0];
-    await loadDataForProject(project.id, newTasks);
+    await loadDataForProject(project.id);
     setSelectedProjectId(project.id);
   };
 
-  const loadDataForProject = async (projectId: number, tasksData?: Task[]) => {
+  const loadDataForProject = async (projectId: number) => {
     setCurrentStatuses(await getTaskStatuses(projectId));
-    setTasks((tasksData ?? allTasks).filter(task => task.projectId === projectId));
   };
 
   // Обработчики изменений (БЕЗ перерисовки всего компонента)
@@ -253,9 +271,14 @@ export default function TaskViewLayout({
   const handleRefreshTasks = async () => {
     if (!projectAvailable) return;
     startTransition(async () => {
-      const newTasks = await getTasks(undefined, selectedCompanyId === 0 ? undefined : selectedCompanyId);
-      setAllTasks(newTasks);
-      await loadDataForProject(selectedProjectId, newTasks);
+      const companyId = selectedCompanyId || undefined;
+      const [newTasks, expandedTasks, statuses] = await Promise.all([
+        getTasks(undefined, companyId),
+        loadExpandedKanban ? getTasks(undefined, companyId, true) : undefined,
+        getTaskStatuses(selectedProjectId),
+      ]);
+      applyTaskSnapshot({ tasks: newTasks, expandedTasks });
+      setCurrentStatuses(statuses);
     });
   };
 
@@ -298,7 +321,6 @@ export default function TaskViewLayout({
     }
     const companyTasks = companyId ? availableTasks.filter(item => item.companyId === companyId) : availableTasks;
     setAllTasks(companyTasks);
-    setTasks(projectId ? companyTasks.filter(item => item.projectId === projectId) : companyTasks);
     setProjects(companyProjects);
     setCurrentStatuses(projectStatuses);
     setSelectedCompanyId(companyId);
@@ -316,7 +338,7 @@ export default function TaskViewLayout({
   };
 
   const handleTaskDeleted = (taskId: number) => {
-    setTasks(prev => prev.filter(task => task.id !== taskId));
+    setRefreshVersion(version => version + 1);
     setAllTasks(prev => prev.filter(task => task.id !== taskId));
     setExpandedKanban(prev => prev && { ...prev, tasks: prev.tasks.filter(task => task.id !== taskId) });
     if (selectedTask?.id === taskId) {
@@ -327,7 +349,7 @@ export default function TaskViewLayout({
   const handleDescriptionSaved = (taskId: number, description: string) => {
     const updateDescription = (task: Task) => task.id === taskId ? { ...task, description } : task;
     setSelectedTask(current => current && updateDescription(current));
-    setTasks(current => current.map(updateDescription));
+    setRefreshVersion(version => version + 1);
     setAllTasks(current => current.map(updateDescription));
     setExpandedKanban(current => current && { ...current, tasks: current.tasks.map(updateDescription) });
   };
