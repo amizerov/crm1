@@ -8,6 +8,8 @@ import { updateTaskOrder } from '../../actions/updateTaskOrder';
 import TaskCard from './components/TaskCard';
 import StatusColumn from './components/StatusColumn';
 import type { SubtaskCounts } from '../components/SubtaskProgress';
+import type { TaskDependency } from '../../taskDependencies';
+import DependencyLines from './components/DependencyLines';
 
 interface Task {
   id: number;
@@ -58,6 +60,7 @@ interface KanbanBoardProps {
   onOpenSubtasks?: (taskId: number) => void;
   completedStatuses: ReadonlySet<number>;
   today: number;
+  dependencies?: TaskDependency[];
 }
 
 export default function KanbanBoard({ 
@@ -74,7 +77,8 @@ export default function KanbanBoard({
   subtaskCounts,
   onOpenSubtasks,
   completedStatuses,
-  today
+  today,
+  dependencies
 }: KanbanBoardProps) {
   const [addingToStatus, setAddingToStatus] = useState<number | null>(null);
   const [newTaskName, setNewTaskName] = useState('');
@@ -525,7 +529,6 @@ export default function KanbanBoard({
               });
             }, 300);
           } else if (result?.error) {
-            console.error('Error updating task order:', result.error);
             const previousOrder = new Map(visibleTargetTasks.filter(isSibling).map(task => [task.id, task.orderInStatus]));
             setOptimisticTasks(current => current.map(task => {
               if (task.id === taskId) {
@@ -539,8 +542,12 @@ export default function KanbanBoard({
               newSet.delete(taskId);
               return newSet;
             });
-            // Можно также показать уведомление об ошибке
-            alert('Ошибка при перемещении задачи: ' + result.error);
+            if (result.dependencyBlocked) {
+              notify(result.error);
+            } else {
+              console.error('Error updating task order:', result.error);
+              alert('Ошибка при перемещении задачи: ' + result.error);
+            }
           }
         });
       }
@@ -560,7 +567,8 @@ export default function KanbanBoard({
   }, [isDragging, draggedTask, optimisticTasks, rightPanelWidth, onTaskCreated, statuses]);
 
   return (
-    <div 
+    <div className="relative min-h-0 flex-1">
+    <div
       ref={boardRef}
       onMouseDown={handleBoardMouseDown}
       className="h-full w-full overflow-x-auto hide-scrollbar"
@@ -603,6 +611,7 @@ export default function KanbanBoard({
             onOpenSubtasks={onOpenSubtasks}
             today={today}
             isCompleted={completedStatuses.has(status.id)}
+            dependencies={dependencies}
             columnRef={(el) => {
               if (el) {
                 columnRefs.current.set(status.id, el);
@@ -649,6 +658,10 @@ export default function KanbanBoard({
           </div>
         </div>
       )}
+    </div>
+    {dependencies && selectedTaskId && (
+      <DependencyLines key={selectedTaskId} boardRef={boardRef} links={dependencies} selectedTaskId={selectedTaskId} rightPanelWidth={rightPanelWidth} tasks={optimisticTasks} />
+    )}
     </div>
   );
 }

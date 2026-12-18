@@ -1,4 +1,5 @@
 import { getTasks } from '@/app/tasks/actions/getTasks';
+import { getTaskDependencies } from '@/app/tasks/actions/taskDependencies';
 import { getSession } from '@/lib/session';
 
 export async function GET(request: Request) {
@@ -10,15 +11,17 @@ export async function GET(request: Request) {
 
   const search = new URL(request.url).searchParams;
   const companyId = Number(search.get('companyId') ?? 0);
-  if (!Number.isInteger(companyId) || companyId < 0 || companyId > 2147483647) {
+  const projectId = Number(search.get('projectId') ?? 0);
+  if ([companyId, projectId].some(id => !Number.isInteger(id) || id < 0 || id > 2147483647)) {
     return new Response(null, { status: 400, headers });
   }
 
-  const [tasks, expandedTasks] = await Promise.all([
+  const [tasks, expandedTasks, dependencies] = await Promise.all([
     getTasks(undefined, companyId || undefined),
     search.get('includeHidden') === 'true'
       ? getTasks(undefined, companyId || undefined, true)
       : undefined,
+    projectId ? getTaskDependencies(projectId) : undefined,
   ]);
-  return Response.json({ tasks, expandedTasks }, { headers });
+  return Response.json({ tasks, expandedTasks, dependencies }, { headers });
 }

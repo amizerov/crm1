@@ -2,12 +2,14 @@
 
 import { useEffect } from 'react';
 import type { getTasks } from './actions/getTasks';
+import type { TaskDependency } from './taskDependencies';
 
 type Tasks = Awaited<ReturnType<typeof getTasks>>;
 
 export interface TaskSnapshot {
   tasks: Tasks;
   expandedTasks?: Tasks;
+  dependencies?: TaskDependency[];
 }
 
 export function useTaskPolling(
@@ -16,6 +18,7 @@ export function useTaskPolling(
   includeHidden: boolean,
   onSnapshot: (snapshot: TaskSnapshot) => void,
   refreshVersion = 0,
+  projectId = 0,
 ) {
   useEffect(() => {
     if (!enabled) return;
@@ -23,6 +26,7 @@ export function useTaskPolling(
     const controller = new AbortController();
     const search = new URLSearchParams({ companyId: String(companyId) });
     if (includeHidden) search.set('includeHidden', 'true');
+    if (projectId) search.set('projectId', String(projectId));
     let pending = false;
 
     const refresh = async () => {
@@ -49,5 +53,5 @@ export function useTaskPolling(
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
     };
-  }, [companyId, enabled, includeHidden, onSnapshot, refreshVersion]);
+  }, [companyId, enabled, includeHidden, onSnapshot, refreshVersion, projectId]);
 }

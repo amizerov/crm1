@@ -32,25 +32,13 @@ export function removeHiddenTasks(tasks: Task[]) {
 }
 
 function getChildren(taskList: Task[], task: Task) {
-  let tasks: Task[] = [];
-  if (task.type !== "project") {
-    tasks = taskList.filter(
-      t => t.dependencies && t.dependencies.indexOf(task.id) !== -1
-    );
-  } else {
-    tasks = taskList.filter(t => t.project && t.project === task.id);
-  }
-  var taskChildren: Task[] = [];
-  tasks.forEach(t => {
-    taskChildren.push(...getChildren(taskList, t));
-  })
-  tasks = tasks.concat(tasks, taskChildren);
-  return tasks;
+  const children = taskList.filter(t => t.project === task.id);
+  return children.flatMap(child => [child, ...getChildren(taskList, child)]);
 }
 
 export const sortTasks = (taskA: Task, taskB: Task) => {
-  const orderA = taskA.displayOrder || Number.MAX_VALUE;
-  const orderB = taskB.displayOrder || Number.MAX_VALUE;
+  const orderA = taskA.displayOrder ?? Number.MAX_VALUE;
+  const orderB = taskB.displayOrder ?? Number.MAX_VALUE;
   if (orderA > orderB) {
     return 1;
   } else if (orderA < orderB) {

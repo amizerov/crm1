@@ -8,6 +8,7 @@ type ArrowProps = {
   taskHeight: number;
   arrowIndent: number;
   rtl: boolean;
+  kind?: 'SS' | 'FS';
 };
 export const Arrow: React.FC<ArrowProps> = ({
   taskFrom,
@@ -16,10 +17,21 @@ export const Arrow: React.FC<ArrowProps> = ({
   taskHeight,
   arrowIndent,
   rtl,
+  kind = 'FS',
 }) => {
   let path: string;
   let trianglePoints: string;
-  if (rtl) {
+  const conflict = (kind === 'SS' ? taskFrom.start : taskFrom.end) > taskTo.start;
+  if (kind === 'SS') {
+    const direction = rtl ? 1 : -1;
+    const startX = rtl ? taskFrom.x2 : taskFrom.x1;
+    const endX = rtl ? taskTo.x2 : taskTo.x1;
+    const startY = taskFrom.y + taskHeight / 2;
+    const endY = taskTo.y + taskHeight / 2;
+    const laneX = (rtl ? Math.max(startX, endX) : Math.min(startX, endX)) + direction * arrowIndent;
+    path = `M ${startX} ${startY} H ${laneX} V ${endY} H ${endX}`;
+    trianglePoints = `${endX},${endY} ${endX + direction * 5},${endY - 5} ${endX + direction * 5},${endY + 5}`;
+  } else if (rtl) {
     [path, trianglePoints] = drownPathAndTriangleRTL(
       taskFrom,
       taskTo,
@@ -38,8 +50,9 @@ export const Arrow: React.FC<ArrowProps> = ({
   }
 
   return (
-    <g className="arrow">
-      <path strokeWidth="1.5" d={path} fill="none" />
+    <g className="arrow" stroke={conflict ? '#d97706' : undefined} fill={conflict ? '#d97706' : undefined}>
+      <title>{kind === 'SS' ? 'После начала' : 'После завершения'}{conflict ? ' · конфликт плановых дат' : ''}</title>
+      <path strokeWidth="1.5" d={path} fill="none" strokeDasharray={kind === 'SS' ? '4 3' : undefined} />
       <polygon points={trianglePoints} />
     </g>
   );

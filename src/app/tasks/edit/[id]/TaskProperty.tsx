@@ -59,7 +59,7 @@ interface TaskPropertyProps {
   userCompanies: UserCompany[];
   projects: Project[];
   currentUserId: number;
-  onSubmit: (formData: FormData) => Promise<void>;
+  onSubmit: (formData: FormData) => Promise<{ error: string } | void>;
   onDelete: (taskId: number, taskName: string) => Promise<void>;
 }
 
@@ -88,7 +88,9 @@ export default function TaskProperty({
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    void onSubmit(formData).catch(error => notify(error instanceof Error ? error.message : 'Ошибка при сохранении'));
+    void onSubmit(formData)
+      .then(result => { if (result && result.error) notify(result.error); })
+      .catch(error => notify(error instanceof Error ? error.message : 'Ошибка при сохранении'));
   };
 
   const toggleExpanded = () => {

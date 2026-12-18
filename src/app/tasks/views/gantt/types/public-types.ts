@@ -29,6 +29,10 @@ export interface Task {
   isDisabled?: boolean;
   project?: string;
   dependencies?: string[];
+  dependencyKinds?: Record<string, 'SS' | 'FS'>;
+  hierarchyLevel?: number;
+  noDates?: boolean;
+  deadline?: Date;
   hideChildren?: boolean;
   displayOrder?: number;
 }

@@ -19,8 +19,9 @@ import TaskDocumentsTab from './TaskDocumentsTab';
 import { getTaskDocuments } from '../../actions/taskDocuments';
 import TaskHistoryTab from './TaskHistoryTab';
 import type { SubtaskCounts } from './SubtaskProgress';
+import TaskDependenciesTab, { type TaskDependenciesTabProps } from './TaskDependenciesTab';
 
-type TabType = 'details' | 'actions' | 'documents' | 'history';
+type TabType = 'details' | 'actions' | 'documents' | 'history' | 'dependencies';
 
 interface Task {
   id: number;
@@ -61,9 +62,10 @@ interface TaskDetailsPanelProps {
   onOpenSubtasks?: () => void;
   today: number;
   completedStatuses: ReadonlySet<number>;
+  dependencyPanel: Omit<TaskDependenciesTabProps, 'taskId'>;
 }
 
-export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, subtaskCounts, onOpenSubtasks, today, completedStatuses }: TaskDetailsPanelProps) {
+export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, subtaskCounts, onOpenSubtasks, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
   // Вспомогательная функция для форматирования дат для полей ввода
   const formatDateForInput = useCallback((dateInput?: string | Date | null) => {
     if (!dateInput) return '';
@@ -371,7 +373,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
           }
           // Панель остается открытой после сохранения
         } else {
-          console.error('Error updating task:', result.error);
+          if (!result.dependencyBlocked) console.error('Error updating task:', result.error);
           notify(result.error || 'Ошибка при сохранении');
         }
       } catch (error) {
@@ -477,7 +479,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
       {/* Табы в стиле Windows + кнопка закрытия */}
       <div className="flex-shrink-0 bg-slate-100 dark:bg-slate-900 px-2 pt-1 border-b border-slate-300 dark:border-slate-600">
         <div className="flex items-center justify-between">
-          <div className="flex gap-0.5 flex-1">
+          <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
           <button
             onClick={() => setActiveTab('details')}
             className={`
@@ -507,7 +509,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
           <button
             onClick={() => setActiveTab('documents')}
             className={`
-              px-4 text-sm font-medium transition-all cursor-pointer
+              shrink-0 whitespace-nowrap px-4 text-sm font-medium transition-all cursor-pointer
               rounded-t-lg border border-b-0 relative
               ${activeTab === 'documents' 
                 ? 'py-2.5 bg-white dark:bg-gray-800 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 z-10 after:absolute after:bottom-0 after:left-0 after:right-0 after:h-px after:bg-white dark:after:bg-gray-800' 
@@ -518,7 +520,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             Файлы
             {documentCount?.taskId === task.id && documentCount.count > 0 && (
               <span
-                className="ml-1.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-blue-100 px-1 text-[10px] leading-none font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-100"
+                className="pointer-events-none absolute top-0.5 right-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-blue-100 px-0.5 text-[9px] leading-none font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-100"
                 aria-label={`Количество файлов: ${documentCount.count}`}
               >
                 {documentCount.count}
@@ -537,6 +539,15 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             `}
           >
             История
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('dependencies')}
+            className={`cursor-pointer rounded-t-lg border border-b-0 px-4 text-sm font-medium transition-colors ${activeTab === 'dependencies'
+              ? 'border-slate-300 bg-white py-2.5 text-slate-900 dark:border-slate-600 dark:bg-gray-800 dark:text-slate-100'
+              : 'mt-1 border-slate-300 bg-slate-200 py-2 text-slate-600 hover:bg-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'}`}
+          >
+            Связи
           </button>
           </div>
           
@@ -736,6 +747,9 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
         {/* Вкладка История */}
         {activeTab === 'history' && (
           <TaskHistoryTab taskId={task.id} key={`history-${task.id}-${activeTab}`} />
+        )}
+        {activeTab === 'dependencies' && (
+          <TaskDependenciesTab key={task.id} taskId={task.id} {...dependencyPanel} />
         )}
       </div>
     </div>

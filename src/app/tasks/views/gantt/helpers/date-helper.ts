@@ -74,9 +74,13 @@ export const ganttDateRange = (
   viewMode: ViewMode,
   preStepsCount: number
 ) => {
-  let newStartDate: Date = tasks[0].start;
-  let newEndDate: Date = tasks[0].start;
+  const firstDated = tasks.find(task => !task.noDates);
+  let newStartDate = firstDated?.start ?? tasks.find(task => task.deadline)?.deadline ?? new Date();
+  let newEndDate = newStartDate;
   for (const task of tasks) {
+    if (task.deadline && task.deadline < newStartDate) newStartDate = task.deadline;
+    if (task.deadline && task.deadline > newEndDate) newEndDate = task.deadline;
+    if (task.noDates) continue;
     if (task.start < newStartDate) {
       newStartDate = task.start;
     }

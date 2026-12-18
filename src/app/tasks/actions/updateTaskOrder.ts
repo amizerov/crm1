@@ -5,6 +5,7 @@ import { query } from '@/db/connect';
 import { logTaskHistory } from './taskHistory';
 import { notifyTaskStatusChange } from '../taskEmail';
 import { projectAccessCondition } from '../views/project/projectAccess';
+import { checkTaskDependencyTransition, dependencyError } from '../taskDependencySql';
 
 interface TaskPlacement {
   parentId: number | null;
@@ -46,6 +47,7 @@ export async function updateTaskOrder(taskId: number, newStatusId: number, place
 
         IF @projectId IS NOT NULL
         BEGIN
+          ${checkTaskDependencyTransition('@taskId', '@newStatusId')}
           DECLARE @siblings TABLE (id INT PRIMARY KEY, statusId INT, position INT);
           INSERT INTO @siblings
           SELECT id, statusId, ROW_NUMBER() OVER (
@@ -87,6 +89,7 @@ export async function updateTaskOrder(taskId: number, newStatusId: number, place
       siblingId: placement.siblingId ?? null, after: Number(placement.after === true),
     });
 
+    if (change?.dependencyBlock) return { error: change.dependencyBlock, dependencyBlocked: true };
     if (!change?.projectId) return { error: 'Задача или выбранный статус недоступны' };
     if (change.oldStatusId !== change.newStatusId) {
       notifyTaskStatusChange(taskId, userId, change);
@@ -109,6 +112,8 @@ export async function updateTaskOrder(taskId: number, newStatusId: number, place
 
     return { success: true };
   } catch (error) {
+    const blocked = dependencyError(error);
+    if (blocked) return { error: blocked, dependencyBlocked: true };
     console.error('Ошибка обновления порядка задачи:', error);
     return { error: 'Не удалось обновить порядок задачи' };
   }

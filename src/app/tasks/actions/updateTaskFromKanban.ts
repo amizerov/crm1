@@ -7,6 +7,7 @@ import { logTaskHistory } from './taskHistory';
 import { query } from '@/db/connect';
 import { notifyTaskStatusChange } from '../taskEmail';
 import { projectExecutorCondition, unavailableExecutorMessage } from '../projectExecutors';
+import { checkTaskDependencyTransition, dependencyError, taskMutationTransaction } from '../taskDependencySql';
 
 interface UpdateTaskFromKanbanInput {
   id: number;
@@ -23,6 +24,7 @@ interface UpdateTaskFromKanbanInput {
 interface UpdateTaskFromKanbanResult {
   success: boolean;
   error?: string;
+  dependencyBlocked?: boolean;
 }
 
 export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Promise<UpdateTaskFromKanbanResult> {
@@ -88,6 +90,7 @@ export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Pro
     const updated = await pool
       .request()
       .input('id', sql.Int, data.id)
+      .input('actorId', sql.Int, actorId)
       .input('taskName', sql.NVarChar, data.taskName)
       .input('description', sql.NVarChar, data.description || null)
       .input('statusId', sql.Int, data.statusId)
@@ -96,7 +99,8 @@ export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Pro
       .input('typeId', sql.Int, data.typeId || null)
       .input('startDate', sql.DateTime, startDateParsed)
       .input('dedline', sql.DateTime, dedlineDate)
-      .query(`
+      .query(taskMutationTransaction(`
+        ${checkTaskDependencyTransition('@id', '@statusId', undefined, true)}
         UPDATE Task 
         SET 
           taskName = @taskName,
@@ -111,7 +115,10 @@ export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Pro
         OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
         WHERE id = @id
           AND (executorId = @executorId OR ${projectExecutorCondition('Task.projectId')})
-      `);
+      `));
+    if (updated.recordset[0]?.dependencyBlock) {
+      return { success: false, error: updated.recordset[0].dependencyBlock, dependencyBlocked: true };
+    }
     if (!updated.recordset[0]) {
       return { success: false, error: oldTaskData ? unavailableExecutorMessage : 'Задача не найдена' };
     }
@@ -257,6 +264,8 @@ export async function updateTaskFromKanban(data: UpdateTaskFromKanbanInput): Pro
 
     return { success: true };
   } catch (error) {
+    const blocked = dependencyError(error);
+    if (blocked) return { success: false, error: blocked, dependencyBlocked: true };
     console.error('updateTaskFromKanban error:', error);
     return { success: false, error: 'Ошибка при обновлении задачи' };
   }

@@ -62,7 +62,8 @@ export default async function EditTaskPage({ params }: EditTaskPageProps) {
     'use server'
     
     try {
-      await updateTaskAction(formData)
+      const result = await updateTaskAction(formData)
+      if (result?.error) return result
       revalidatePath('/tasks')
     } catch (error) {
       console.error('Ошибка при обновлении задачи:', error)

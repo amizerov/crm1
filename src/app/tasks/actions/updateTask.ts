@@ -7,6 +7,7 @@ import { query } from '@/db/connect'
 import { redirect } from 'next/navigation'
 import { notifyTaskStatusChange } from '../taskEmail'
 import { projectExecutorCondition, unavailableExecutorMessage } from '../projectExecutors'
+import { checkTaskDependencyTransition, dependencyError, taskMutationTransaction } from '../taskDependencySql'
 
 export interface UpdateTaskData {
   id: number
@@ -42,7 +43,8 @@ export async function updateTask(taskData: UpdateTaskData) {
     const executorId = taskData.executorId === undefined ? currentTask[0].executorId : taskData.executorId;
 
     // Обновляем основную задачу
-    const [change] = await query(`
+    const [change] = await query(taskMutationTransaction(`
+      ${checkTaskDependencyTransition('@id', '@statusId', '@projectId', true)}
       UPDATE Task 
       SET parentId = @parentId,
           taskName = @taskName,
@@ -57,8 +59,9 @@ export async function updateTask(taskData: UpdateTaskData) {
       OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
       WHERE id = @id
         AND ((projectId = @projectId AND executorId = @executorId) OR ${projectExecutorCondition('@projectId')})
-    `, {
+    `), {
       id: taskData.id,
+      actorId,
       parentId: taskData.parentId ?? currentTask[0].parentId,
       taskName: taskData.taskName,
       description: taskData.description || null,
@@ -70,6 +73,7 @@ export async function updateTask(taskData: UpdateTaskData) {
       companyId: taskData.companyId === undefined ? currentTask[0].companyId : taskData.companyId,
       projectId
     })
+    if (change?.dependencyBlock) return { error: change.dependencyBlock };
     if (change) {
       updated = true;
       notifyTaskStatusChange(taskData.id, actorId, change)
@@ -81,6 +85,8 @@ export async function updateTask(taskData: UpdateTaskData) {
     }
 
   } catch (error) {
+    const blocked = dependencyError(error);
+    if (blocked) return { error: blocked };
     console.error('Error updating task:', error)
     throw new Error('Failed to update task')
   }

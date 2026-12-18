@@ -41,6 +41,7 @@ export const TaskListTableDefault: React.FC<{
   fontSize,
   locale,
   onExpanderClick,
+  setSelectedTask,
 }) => {
   const toLocaleDateString = useMemo(
     () => toLocaleDateStringFactory(locale),
@@ -77,18 +78,15 @@ export const TaskListTableDefault: React.FC<{
               }}
               title={t.name}
             >
-              <div className={styles.taskListNameWrapper}>
-                <div
-                  className={
-                    expanderSymbol
-                      ? styles.taskListExpander
-                      : styles.taskListEmptyExpander
-                  }
-                  onClick={() => onExpanderClick(t)}
-                >
-                  {expanderSymbol}
-                </div>
-                <div>{t.name}</div>
+              <div className={styles.taskListNameWrapper} style={{ paddingInlineStart: (t.hierarchyLevel ?? 0) * 12 }}>
+                {expanderSymbol ? (
+                  <button type="button" className={styles.taskListExpander} aria-expanded={!t.hideChildren}
+                    aria-label={t.hideChildren ? 'Развернуть подзадачи' : 'Свернуть подзадачи'}
+                    onClick={() => onExpanderClick(t)}>{expanderSymbol}</button>
+                ) : <span className={styles.taskListEmptyExpander} />}
+                <button type="button" className="min-w-0 cursor-pointer truncate text-left hover:underline" onClick={() => setSelectedTask(t.id)}>
+                  {t.name}{t.noDates ? ' · Без дат' : ''}
+                </button>
               </div>
             </div>
             <div
@@ -98,7 +96,7 @@ export const TaskListTableDefault: React.FC<{
                 maxWidth: rowWidth,
               }}
             >
-              &nbsp;{toLocaleDateString(t.start, dateTimeOptions)}
+              &nbsp;{t.noDates ? '—' : toLocaleDateString(t.start, dateTimeOptions)}
             </div>
             <div
               className={styles.taskListCell}
@@ -107,7 +105,7 @@ export const TaskListTableDefault: React.FC<{
                 maxWidth: rowWidth,
               }}
             >
-              &nbsp;{toLocaleDateString(t.end, dateTimeOptions)}
+              &nbsp;{t.noDates ? '—' : toLocaleDateString(t.end, dateTimeOptions)}
             </div>
           </div>
         );

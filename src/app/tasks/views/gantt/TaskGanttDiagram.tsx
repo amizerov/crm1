@@ -4,9 +4,12 @@ import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useMemo, useState, useTransition, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { StatusTask } from '@/app/projects/actions/statusActions';
-import { Task as GanttTask, ViewMode } from './types/public-types';
+import { ViewMode } from './types/public-types';
 import { updateTaskDates, updateTaskProgress, deleteTask } from './actions';
 import TimeScaleControls from './components/TimeScaleControls';
+import { buildGanttRows } from './ganttRows';
+import type { TaskDependency } from '../../taskDependencies';
+import { notify } from '@/lib/notifications';
 
 // Хук для определения темы
 function useTheme() {
@@ -77,6 +80,9 @@ interface TaskGanttDiagramProps {
   selectedTaskId?: number;
   onTaskDeleted?: (taskId: number) => void;
   currentUserId?: number;
+  dependencies: TaskDependency[];
+  expandedParentId?: number;
+  completedStatuses: ReadonlySet<number>;
 }
 
 export default function TaskGanttDiagram({
@@ -89,13 +95,17 @@ export default function TaskGanttDiagram({
   onTaskCreated,
   selectedTaskId,
   onTaskDeleted,
-  currentUserId
+  currentUserId,
+  dependencies,
+  expandedParentId,
+  completedStatuses
 }: TaskGanttDiagramProps) {
   const requestConfirmation = useConfirmation();
   const [isUpdating, startTransition] = useTransition();
   const [viewMode, setViewMode] = useState<ViewMode>(ViewMode.Day);
   const [availableHeight, setAvailableHeight] = useState(0);
   const [showTaskList, setShowTaskList] = useState(true);
+  const [expandedRows, setExpandedRows] = useState(() => new Map<number, boolean>());
   const isDark = useTheme(); // Добавляем определение темы
 
   // Восстанавливаем сохранённый масштаб и состояние списка задач при загрузке
@@ -186,112 +196,32 @@ export default function TaskGanttDiagram({
   };
 
   // Преобразуем Task[] в формат GanttTask[]
-  const ganttTasks = useMemo<GanttTask[]>(() => {
-    // Фильтруем задачи с датами
-    const tasksWithDates = tasks.filter(task => task.startDate && task.dedline);
-    
-    // Фильтруем незавершенные задачи (временно скрываем завершенные)
-    const incompleteTasks = tasksWithDates.filter(task => {
-      // Ищем статус задачи
-      const status = statuses.find(s => s.id === task.statusId);
-      if (!status) return true; // Если статус не найден, показываем задачу
-      
-      // Находим максимальный stepOrder среди всех статусов для этого проекта
-      const maxStepOrder = Math.max(...statuses.map(s => s.stepOrder), 1);
-      
-      // Задача считается завершенной, если её stepOrder равен максимальному
-      const isCompleted = status.stepOrder === maxStepOrder;
-      
-      // Показываем только незавершенные задачи
-      return !isCompleted;
-    });
+  const ganttTasks = useMemo(() => {
+    const expanded = new Set<number>();
+    const tasksById = new Map(tasks.map(task => [task.id, task]));
+    let parentId = expandedParentId;
+    while (parentId && !expanded.has(parentId)) {
+      expanded.add(parentId);
+      parentId = tasksById.get(parentId)?.parentId;
+    }
+    for (const [id, open] of expandedRows) {
+      if (open) expanded.add(id);
+      else expanded.delete(id);
+    }
+    const completed = new Set(tasks.filter(task => completedStatuses.has(task.statusId)).map(task => task.id));
+    const maxStep = Math.max(1, ...statuses.map(status => status.stepOrder));
+    return buildGanttRows(tasks, dependencies, expanded, completed, task => {
+      if (completed.has(task.id)) return 100;
+      const status = statuses.find(item => item.id === task.statusId);
+      return status ? Math.min(99, Math.round((status.stepOrder / maxStep) * 100)) : 0;
+    }, task => ({
+      backgroundColor: completed.has(task.id) ? (isDark ? '#64748b' : '#cbd5e1') : getStatusColor(task.statusId, statuses),
+      backgroundSelectedColor: getStatusColor(task.statusId, statuses, 0.8),
+      progressColor: completed.has(task.id) ? (isDark ? '#64748b' : '#cbd5e1') : '#10b981',
+      progressSelectedColor: '#059669',
+    }));
+  }, [tasks, statuses, dependencies, expandedParentId, expandedRows, completedStatuses, isDark]);
 
-    // Сортируем задачи по дате начала работ:
-    const sortedTasks = incompleteTasks.sort((a, b) => {
-      // Сортировка по дате начала (раньше начинается = выше в списке)
-      return new Date(a.startDate!).getTime() - new Date(b.startDate!).getTime();
-      
-      // Альтернативные варианты сортировки:
-      // Вариант 2: По ID (меньший ID = выше)
-      // return a.id - b.id;
-      
-      // Вариант 3: По названию (алфавитный порядок)
-      // return a.taskName.localeCompare(b.taskName, 'ru');
-      
-      // Вариант 4: По статусу (stepOrder)
-      // return (statuses.find(s => s.id === a.statusId)?.stepOrder || 999) - 
-      //        (statuses.find(s => s.id === b.statusId)?.stepOrder || 999);
-      
-      // Вариант 5: По приоритету (если есть)
-      // return (a.priorityId || 999) - (b.priorityId || 999);
-    });
-    
-    console.log('📊 Gantt Tasks Debug:', {
-      totalTasks: tasks.length,
-      tasksWithDates: tasksWithDates.length,
-      incompleteTasks: incompleteTasks.length,
-      sortedTasks: sortedTasks.length,
-      filteredOutCompleted: tasksWithDates.length - incompleteTasks.length,
-      completedTasks: tasksWithDates.filter(task => {
-        const status = statuses.find(s => s.id === task.statusId);
-        if (!status) return false;
-        const maxStepOrder = Math.max(...statuses.map(s => s.stepOrder), 1);
-        return status.stepOrder === maxStepOrder;
-      }).map(t => ({ 
-        name: t.taskName, 
-        status: t.statusName,
-        statusId: t.statusId,
-        stepOrder: statuses.find(s => s.id === t.statusId)?.stepOrder,
-        isLastStep: true
-      })),
-      maxStepOrder: Math.max(...statuses.map(s => s.stepOrder), 1),
-      allStatuses: statuses.map(s => ({ id: s.id, status: s.status, stepOrder: s.stepOrder })),
-      sortedTasksOrder: sortedTasks.map(t => ({
-        id: t.id,
-        name: t.taskName,
-        statusName: t.statusName,
-        startDate: t.startDate,
-        startDateParsed: new Date(t.startDate!).toISOString()
-      })),
-      sampleTask: tasks[0] ? {
-        id: tasks[0].id,
-        name: tasks[0].taskName,
-        startDate: tasks[0].startDate,
-        dedline: tasks[0].dedline,
-      } : null,
-    });
-    
-    return sortedTasks.map((task, index) => {
-      const start = new Date(task.startDate!);
-      const end = new Date(task.dedline!);
-      
-      // Рассчитываем прогресс на основе stepOrder статуса
-      const status = statuses.find(s => s.id === task.statusId);
-      const maxStep = Math.max(...statuses.map(s => s.stepOrder), 1);
-      const progress = status ? Math.round((status.stepOrder / maxStep) * 100) : 0;
-
-      return {
-        id: String(task.id),
-        name: task.taskName,
-        start,
-        end,
-        type: 'task' as const,
-        progress,
-        isDisabled: false,
-        displayOrder: index, // Используем индекс из отсортированного массива для правильного порядка
-        styles: {
-          backgroundColor: getStatusColor(task.statusId, statuses),
-          backgroundSelectedColor: getStatusColor(task.statusId, statuses, 0.8),
-          progressColor: '#10b981',
-          progressSelectedColor: '#059669',
-        },
-        // Если есть parentId — это зависимость
-        ...(task.parentId && { dependencies: [String(task.parentId)] }),
-      };
-    });
-  }, [tasks, statuses]);
-
-  // Показываем loader во время загрузки
   if (isPending) {
     return (
       <div className="flex items-center justify-center h-full bg-white dark:bg-gray-900">
@@ -305,77 +235,9 @@ export default function TaskGanttDiagram({
 
   // Если нет задач с датами
   if (ganttTasks.length === 0) {
-    // Подсчитываем задачи с частичными датами
-    const tasksWithStartDate = tasks.filter(t => t.startDate).length;
-    const tasksWithDeadline = tasks.filter(t => t.dedline).length;
-    const tasksWithBothDates = tasks.filter(t => t.startDate && t.dedline).length;
-    const completedTasksCount = tasks.filter(task => {
-      const status = statuses.find(s => s.id === task.statusId);
-      if (!status) return false;
-      const maxStepOrder = Math.max(...statuses.map(s => s.stepOrder), 1);
-      return status.stepOrder === maxStepOrder;
-    }).length;
-    
-    return (
-      <div className="h-full flex items-center justify-center bg-white dark:bg-gray-900">
-        <div className="text-center p-8 max-w-2xl">
-          {/* Иконка */}
-          <svg 
-            className="w-16 h-16 mx-auto mb-4 text-gray-300 dark:text-gray-600" 
-            fill="none" 
-            stroke="currentColor" 
-            viewBox="0 0 24 24"
-          >
-            <path 
-              strokeLinecap="round" 
-              strokeLinejoin="round" 
-              strokeWidth={1.5} 
-              d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" 
-            />
-          </svg>
-          
-          {/* Заголовок */}
-          <h3 className="text-lg font-semibold text-gray-700 dark:text-gray-300 mb-2">
-            Нет незавершенных задач для отображения
-          </h3>
-          
-          {/* Описание */}
-          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            Для отображения на диаграмме Ганта задачи должны иметь <strong>дату начала</strong> и <strong>дату окончания (дедлайн)</strong> и не быть завершенными
-          </p>
-
-          {/* Детальная статистика */}
-          <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-4 mb-4">
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div className="text-left">
-                <div className="text-gray-500 dark:text-gray-400 mb-1">Всего задач:</div>
-                <div className="text-xl font-semibold text-gray-900 dark:text-gray-100">{tasks.length}</div>
-              </div>
-              <div className="text-left">
-                <div className="text-gray-500 dark:text-gray-400 mb-1">Завершенных:</div>
-                <div className="text-xl font-semibold text-green-600 dark:text-green-400">{completedTasksCount}</div>
-              </div>
-              <div className="text-left">
-                <div className="text-gray-500 dark:text-gray-400 mb-1">С обеими датами:</div>
-                <div className="text-lg font-medium text-blue-600 dark:text-blue-400">{tasksWithBothDates}</div>
-              </div>
-              <div className="text-left">
-                <div className="text-gray-500 dark:text-gray-400 mb-1">Незавершенных показано:</div>
-                <div className="text-lg font-medium text-amber-600 dark:text-amber-400">{ganttTasks.length}</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Подсказка */}
-          <div className="text-xs text-gray-500 dark:text-gray-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-3">
-            💡 <strong>Временно скрыты завершенные задачи</strong> (находящиеся в последней колонке канбана). Откройте задачу в режиме редактирования и заполните поля "Дата начала" и "Дедлайн" для незавершенных задач.
-          </div>
-        </div>
-      </div>
-    );
+    return <p className="p-6 text-center text-sm text-slate-500">Нет задач для отображения</p>;
   }
 
-  // Рендерим диаграмму Ганта
   return (
     <div className="h-full flex flex-col bg-white dark:bg-gray-900">
       {/* Панель управления */}
@@ -436,6 +298,12 @@ export default function TaskGanttDiagram({
           milestoneBackgroundColor={isDark ? "#f59e0b" : "#f59e0b"}
           milestoneBackgroundSelectedColor={isDark ? "#d97706" : "#d97706"}
           arrowColor={isDark ? "#9ca3af" : "#6b7280"}
+          onExpanderClick={task => setExpandedRows(current => new Map(current).set(Number(task.id), !task.hideChildren))}
+          onSelect={(task, selected) => {
+            if (!selected) return;
+            const original = tasks.find(item => String(item.id) === task.id);
+            if (original) onTaskClick?.(original);
+          }}
           // Callbacks
           onDoubleClick={(task) => {
             const originalTask = tasks.find(t => String(t.id) === task.id);
@@ -461,22 +329,15 @@ export default function TaskGanttDiagram({
               }
             });
           }}
-          onProgressChange={async (task, children) => {
-            const taskId = parseInt(task.id);
-            const progress = task.progress;
-            
-            console.log('📊 Progress changed:', { taskId, progress });
-            
-            startTransition(async () => {
-              const result = await updateTaskProgress(taskId, progress, statuses);
-              
-              if (result.success) {
-                console.log('✅ Progress saved successfully, new status:', result.newStatusId);
-              } else {
-                console.error('❌ Failed to save progress:', result.error);
-                alert('Ошибка сохранения прогресса: ' + result.error);
-              }
-            });
+          onProgressChange={async task => {
+            const result = await updateTaskProgress(Number(task.id), task.progress, statuses);
+            if (!result.success) {
+              if (result.dependencyBlocked) notify(result.error);
+              else alert('Ошибка сохранения прогресса: ' + result.error);
+              return false;
+            }
+            await onTaskCreated?.();
+            return true;
           }}
           onDelete={async (task) => {
             const taskId = parseInt(task.id);

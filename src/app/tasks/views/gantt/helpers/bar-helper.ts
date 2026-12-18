@@ -24,7 +24,7 @@ export const convertToBarTasks = (
 ) => {
   let barTasks = tasks.map((t, i) => {
     return convertToBarTask(
-      t,
+      t.noDates ? { ...t, start: dates[0], end: dates[0] } : t,
       i,
       dates,
       columnWidth,
@@ -53,7 +53,7 @@ export const convertToBarTasks = (
       const dependence = barTasks.findIndex(
         value => value.id === dependencies[j]
       );
-      if (dependence !== -1) barTasks[dependence].barChildren.push(task);
+      if (dependence !== -1 && !task.noDates && !barTasks[dependence].noDates) barTasks[dependence].barChildren.push(task);
     }
     return task;
   });
@@ -132,6 +132,10 @@ const convertToBarTask = (
         barBackgroundSelectedColor
       );
       break;
+  }
+  if (task.deadline) {
+    const coordinate = rtl ? taskXCoordinateRTL : taskXCoordinate;
+    barTask.deadlineX = coordinate(task.deadline, dates, columnWidth);
   }
   return barTask;
 };
@@ -247,13 +251,22 @@ const convertToMilestone = (
 };
 
 const taskXCoordinate = (xDate: Date, dates: Date[], columnWidth: number) => {
-  const index = dates.findIndex(d => d.getTime() >= xDate.getTime()) - 1;
+  if (dates.length < 2) return 0;
 
-  const remainderMillis = xDate.getTime() - dates[index].getTime();
-  const percentOfInterval =
-    remainderMillis / (dates[index + 1].getTime() - dates[index].getTime());
-  const x = index * columnWidth + percentOfInterval * columnWidth;
-  return x;
+  const timestamp = xDate.getTime();
+  const lastIndex = dates.length - 1;
+  const ascending = dates[0].getTime() <= dates[lastIndex].getTime();
+  const nextIndex = dates.findIndex(date => ascending
+    ? date.getTime() >= timestamp
+    : date.getTime() <= timestamp);
+
+  if (nextIndex === 0) return 0;
+  if (nextIndex === -1) return lastIndex * columnWidth;
+
+  const intervalStart = dates[nextIndex - 1].getTime();
+  const intervalEnd = dates[nextIndex].getTime();
+  const fraction = (timestamp - intervalStart) / (intervalEnd - intervalStart);
+  return (nextIndex - 1 + fraction) * columnWidth;
 };
 const taskXCoordinateRTL = (
   xDate: Date,

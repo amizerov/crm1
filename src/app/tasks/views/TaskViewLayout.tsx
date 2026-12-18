@@ -23,6 +23,8 @@ import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
 import { useTaskPolling, type TaskSnapshot } from '../useTaskPolling';
 import type { SubtaskCounts } from './components/SubtaskProgress';
 import { getCalendarDay } from './taskDates';
+import { getTaskDependencies } from '../actions/taskDependencies';
+import type { TaskDependency } from '../taskDependencies';
 
 const completedStatusNames = new Set(['completed', 'done', 'готово', 'выполнено']);
 
@@ -92,6 +94,7 @@ export default function TaskViewLayout({
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [currentStatuses, setCurrentStatuses] = useState<StatusTask[]>([]);
+  const [projectLinks, setProjectLinks] = useState<{ projectId: number; links: TaskDependency[] }>();
   
   // Инициализация с первой компанией, если она есть
   const initialCompanyId = userCompanies.length > 0 ? userCompanies[0].id : 0;
@@ -121,13 +124,20 @@ export default function TaskViewLayout({
   const loadExpandedKanban = projectAvailable && hasHiddenColumns;
   const tasks = useMemo(() => allTasks.filter(task => task.projectId === selectedProjectId), [allTasks, selectedProjectId]);
 
-  const applyTaskSnapshot = useCallback(({ tasks, expandedTasks }: TaskSnapshot) => {
+  const applyTaskSnapshot = useCallback(({ tasks, expandedTasks, dependencies }: TaskSnapshot) => {
     setAllTasks(current => JSON.stringify(current) === JSON.stringify(tasks) ? current : tasks);
     if (expandedTasks) {
       setExpandedKanban(current =>
         current?.companyId === selectedCompanyId && JSON.stringify(current.tasks) === JSON.stringify(expandedTasks)
           ? current
           : { companyId: selectedCompanyId, tasks: expandedTasks }
+      );
+    }
+    if (dependencies) {
+      setProjectLinks(current =>
+        current?.projectId === selectedProjectId && JSON.stringify(current.links) === JSON.stringify(dependencies)
+          ? current
+          : { projectId: selectedProjectId, links: dependencies }
       );
     }
     setSelectedTask(current => {
@@ -137,7 +147,23 @@ export default function TaskViewLayout({
     });
   }, [selectedCompanyId, selectedProjectId]);
 
-  useTaskPolling(selectedCompanyId, projectAvailable && !isPending, loadExpandedKanban, applyTaskSnapshot, refreshVersion);
+  useTaskPolling(selectedCompanyId, projectAvailable && !isPending, loadExpandedKanban, applyTaskSnapshot, refreshVersion, selectedProjectId);
+
+  useEffect(() => {
+    if (!selectedProjectId) return;
+    let active = true;
+    getTaskDependencies(selectedProjectId).then(links => {
+      if (active) setProjectLinks({ projectId: selectedProjectId, links });
+    }).catch(error => console.error('Ошибка загрузки связей задач:', error));
+    return () => { active = false; };
+  }, [selectedProjectId]);
+
+  const dependencies = projectLinks?.projectId === selectedProjectId ? projectLinks.links : [];
+
+  const refreshDependencies = async () => {
+    setRefreshVersion(version => version + 1);
+    setProjectLinks({ projectId: selectedProjectId, links: await getTaskDependencies(selectedProjectId) });
+  };
 
   useEffect(() => {
     if (!loadExpandedKanban) return;
@@ -327,12 +353,13 @@ export default function TaskViewLayout({
     if (!projectAvailable) return;
     startTransition(async () => {
       const companyId = selectedCompanyId || undefined;
-      const [newTasks, expandedTasks, statuses] = await Promise.all([
+      const [newTasks, expandedTasks, statuses, dependencies] = await Promise.all([
         getTasks(undefined, companyId),
         loadExpandedKanban ? getTasks(undefined, companyId, true) : undefined,
         getTaskStatuses(selectedProjectId),
+        getTaskDependencies(selectedProjectId),
       ]);
-      applyTaskSnapshot({ tasks: newTasks, expandedTasks });
+      applyTaskSnapshot({ tasks: newTasks, expandedTasks, dependencies });
       setCurrentStatuses(statuses);
     });
   };
@@ -478,12 +505,13 @@ export default function TaskViewLayout({
               subtaskCounts={subtaskCounts}
               completedStatuses={completedStatuses}
               today={today}
+              dependencies={dependencies}
               onOpenSubtasks={openSubtaskBoard}
             />
           </>
         );
       case 'gantt':
-        return <TaskGanttDiagram {...commonProps} />;
+        return <TaskGanttDiagram {...commonProps} dependencies={dependencies} expandedParentId={boardParentId} completedStatuses={completedStatuses} />;
       case 'inbox':
         return <InboxView tasks={tasks} currentUserId={currentUserId} tasksHistory={tasksHistory} tasksStatsMap={tasksStatsMap} onOpenTask={handleOpenInboxTask} />;
       case 'project':
@@ -553,6 +581,18 @@ export default function TaskViewLayout({
           subtaskCounts={subtaskCounts.get(selectedTask.id)}
           today={today}
           completedStatuses={completedStatuses}
+          dependencyPanel={{
+            projectId: selectedProjectId,
+            tasks: projectTasks,
+            dependencies,
+            onChanged: refreshDependencies,
+            onOpenTask: id => {
+              const task = projectTasks.find(item => item.id === id);
+              if (!task) return;
+              if (currentView === 'desk') setKanbanParentId(task.parentId || undefined);
+              setSelectedTask(task);
+            },
+          }}
           onOpenSubtasks={currentView === 'desk' ? () => openSubtaskBoard(selectedTask.id) : undefined}
           onClose={handleClosePanel}
           onTaskUpdated={handleRefreshTasks}

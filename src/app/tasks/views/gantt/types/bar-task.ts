@@ -12,6 +12,7 @@ export interface BarTask extends Task {
   barCornerRadius: number;
   handleWidth: number;
   barChildren: BarTask[];
+  deadlineX?: number;
   styles: {
     backgroundColor: string;
     backgroundSelectedColor: string;

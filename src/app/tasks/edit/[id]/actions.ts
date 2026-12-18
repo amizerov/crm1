@@ -29,7 +29,7 @@ export async function updateTaskAction(formData: FormData) {
     projectId: typeof rawProjectId === 'string' ? Number(rawProjectId) || null : undefined
   }
 
-  await updateTask(taskData)
+  return updateTask(taskData)
 }
 
 export async function handleDeleteTask(taskId: number) {

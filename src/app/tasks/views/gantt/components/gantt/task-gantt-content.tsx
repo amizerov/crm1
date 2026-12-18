@@ -272,6 +272,7 @@ export const TaskGanttContent = ({
                 taskHeight={taskHeight}
                 arrowIndent={arrowIndent}
                 rtl={rtl}
+                kind={child.dependencyKinds?.[task.id]}
               />
             );
           });
@@ -279,6 +280,7 @@ export const TaskGanttContent = ({
       </g>
       <g className="bar" fontFamily={fontFamily} fontSize={fontSize}>
         {tasks.map(task => {
+          if (task.noDates) return null;
           return (
             <TaskItem
               task={task}
@@ -294,6 +296,12 @@ export const TaskGanttContent = ({
             />
           );
         })}
+      </g>
+      <g fill="#64748b" stroke="#64748b" pointerEvents="none">
+        {tasks.filter(task => task.deadlineX !== undefined && Number.isFinite(task.deadlineX)).map(task => (
+          <line key={task.id} x1={task.deadlineX} x2={task.deadlineX} y1={task.y - 4} y2={task.y + taskHeight + 4}
+            strokeWidth="2" strokeDasharray="3 2" />
+        ))}
       </g>
     </g>
   );

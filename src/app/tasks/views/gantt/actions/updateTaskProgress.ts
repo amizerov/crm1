@@ -4,8 +4,10 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { revalidatePath } from 'next/cache';
 import { getConnection, sql } from '@/db/connect';
 import { notifyTaskStatusChange } from '../../../taskEmail';
+import { checkTaskDependencyTransition, dependencyError, taskMutationTransaction } from '../../../taskDependencySql';
 
 interface UpdateTaskProgressResult {
+  dependencyBlocked?: boolean;
   success: boolean;
   newStatusId?: number;
   error?: string;
@@ -72,15 +74,20 @@ export async function updateTaskProgress(
     
     const result = await poolConnection.request()
       .input('taskId', sql.Int, taskId)
+      .input('actorId', sql.Int, actorId)
       .input('statusId', sql.Int, newStatus.id)
-      .query(`
+      .query(taskMutationTransaction(`
+        ${checkTaskDependencyTransition('@taskId', '@statusId', undefined, true)}
         UPDATE Task 
         SET 
           statusId = @statusId,
           dtu = GETDATE()
         OUTPUT DELETED.statusId AS oldStatusId, INSERTED.statusId AS newStatusId
         WHERE id = @taskId
-      `);
+      `));
+    if (result.recordset[0]?.dependencyBlock) {
+      return { success: false, error: result.recordset[0].dependencyBlock, dependencyBlocked: true };
+    }
     notifyTaskStatusChange(taskId, actorId, result.recordset[0]);
 
     console.log('✅ Task progress updated:', result.rowsAffected);
@@ -94,6 +101,8 @@ export async function updateTaskProgress(
     };
     
   } catch (error) {
+    const blocked = dependencyError(error);
+    if (blocked) return { success: false, error: blocked, dependencyBlocked: true };
     console.error('❌ Error updating task progress:', error);
     return {
       success: false,

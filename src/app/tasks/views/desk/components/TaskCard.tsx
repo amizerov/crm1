@@ -5,6 +5,7 @@ import { getContrastTextColor } from '@/lib/colorContrast';
 import { getPriorityBadgeColor } from './taskUtils';
 import { formatShortTaskDate } from '../../taskDates';
 import DeadlineDate from '../../components/DeadlineDate';
+import { dependencyLabels, type TaskDependency } from '../../../taskDependencies';
 import SubtaskProgress, { type SubtaskCounts } from '../../components/SubtaskProgress';
 
 interface Task {
@@ -44,6 +45,7 @@ interface TaskCardProps {
   onOpenSubtasks?: () => void;
   today: number;
   isCompleted: boolean;
+  blockers?: TaskDependency[];
 }
 
 export default function TaskCard({
@@ -57,7 +59,8 @@ export default function TaskCard({
   subtaskCounts,
   onOpenSubtasks,
   today,
-  isCompleted
+  isCompleted,
+  blockers
 }: TaskCardProps) {
   // Определяем стиль карточки на основе типа задачи
   const getCardStyle = () => {
@@ -86,10 +89,12 @@ export default function TaskCard({
   };
 
   const cardStyle = getCardStyle();
+  const activeBlockers = isCompleted ? undefined : blockers;
 
   return (
     <div
       data-task-card="true"
+      data-kanban-task-id={task.id}
       onMouseDown={(e) => onMouseDown(e, task)}
       onClick={onClick}
       style={cardStyle}
@@ -142,7 +147,7 @@ export default function TaskCard({
         )}
       </div>
 
-      {(task.startDate || task.dedline || onOpenSubtasks) && (
+      {(task.startDate || task.dedline || onOpenSubtasks || Boolean(activeBlockers?.length)) && (
         <div className={`mt-1 flex flex-nowrap items-center gap-1 text-[10px] leading-3 ${task.typeColor ? '' : 'text-gray-500 dark:text-gray-400'}`}>
           {(task.startDate || task.dedline) && (
             <div className="flex shrink-0 items-center gap-1 whitespace-nowrap tracking-tight tabular-nums">
@@ -161,6 +166,12 @@ export default function TaskCard({
                 </DeadlineDate>
               )}
             </div>
+          )}
+          {Boolean(activeBlockers?.length) && (
+            <span className="min-w-0 truncate font-medium text-amber-800 dark:text-amber-300"
+              title={activeBlockers?.map(link => `${dependencyLabels[link.dependencyType]} #${link.predecessorId} ${link.predecessorName}`).join(', ')}>
+              Ждёт {activeBlockers?.map(link => `#${link.predecessorId}`).join(', ')}
+            </span>
           )}
           {onOpenSubtasks && (
             <SubtaskProgress counts={subtaskCounts} onOpen={onOpenSubtasks} className="ml-auto" />

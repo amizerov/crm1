@@ -3,6 +3,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { revalidatePath } from 'next/cache';
 import { getConnection, sql } from '@/db/connect';
+import { deleteTaskWithDependencies } from '../../../taskDependencySql';
 
 interface DeleteTaskResult {
   success: boolean;
@@ -16,7 +17,7 @@ interface DeleteTaskResult {
  * @param taskId - ID задачи для удаления
  */
 export async function deleteTask(taskId: number): Promise<DeleteTaskResult> {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     console.log('🗑️ deleteTask:', { taskId });
 
@@ -43,12 +44,10 @@ export async function deleteTask(taskId: number): Promise<DeleteTaskResult> {
     // Удаляем задачу
     const result = await poolConnection.request()
       .input('taskId', sql.Int, taskId)
-      .query(`
-        DELETE FROM Tasks 
-        WHERE id = @taskId
-      `);
+      .input('actorId', sql.Int, actorId)
+      .query(deleteTaskWithDependencies('@taskId'));
 
-    if (result.rowsAffected[0] === 0) {
+    if (result.recordset[0]?.deletedCount === 0) {
       return {
         success: false,
         error: 'Задача не найдена',

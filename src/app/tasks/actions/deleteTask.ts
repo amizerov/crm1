@@ -4,9 +4,10 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { query } from '@/db/connect'
 import { redirect } from 'next/navigation'
 import { logTaskHistory } from './taskHistory'
+import { deleteTaskWithDependencies } from '../taskDependencySql'
 
 export async function deleteTask(id: number) {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     // Получаем информацию о задаче перед удалением
     const taskInfo = await query(`
@@ -23,12 +24,8 @@ export async function deleteTask(id: number) {
       });
     }
 
-    await query(`
-      DELETE FROM Task
-      WHERE id = @id
-    `, {
-      id: id
-    })
+    const [result] = await query(deleteTaskWithDependencies('@id'), { id, actorId })
+    if (!result?.deletedCount) throw new Error('Задача недоступна');
   } catch (error) {
     console.error('Error deleting task:', error)
     throw new Error('Failed to delete task')
@@ -38,7 +35,7 @@ export async function deleteTask(id: number) {
 }
 
 export async function deleteTaskById(id: number) {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     // Получаем информацию о задаче перед удалением
     const taskInfo = await query(`
@@ -55,12 +52,8 @@ export async function deleteTaskById(id: number) {
       });
     }
 
-    await query(`
-      DELETE FROM Task
-      WHERE id = @id
-    `, {
-      id: id
-    })
+    const [result] = await query(deleteTaskWithDependencies('@id'), { id, actorId })
+    if (!result?.deletedCount) throw new Error('Задача недоступна');
   } catch (error) {
     console.error('Error deleting task:', error)
     throw new Error('Failed to delete task')

@@ -4,6 +4,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { connectDB, query } from '@/db/connect';
 import sql from 'mssql';
 import { logTaskHistory } from './taskHistory';
+import { deleteTaskWithDependencies } from '../taskDependencySql';
 
 interface DeleteTaskFromKanbanResult {
   success: boolean;
@@ -11,7 +12,7 @@ interface DeleteTaskFromKanbanResult {
 }
 
 export async function deleteTaskFromKanban(taskId: number): Promise<DeleteTaskFromKanbanResult> {
-  await requireApprovedUser();
+  const actorId = await requireApprovedUser();
   try {
     // Получаем информацию о задаче перед удалением для истории
     const taskInfo = await query(`
@@ -31,11 +32,13 @@ export async function deleteTaskFromKanban(taskId: number): Promise<DeleteTaskFr
     const pool = await connectDB();
     
     // Удаляем задачу (CASCADE удалит историю, но запись об удалении уже создана)
-    await pool
+    const result = await pool
       .request()
       .input('id', sql.Int, taskId)
-      .query(`DELETE FROM Task WHERE id = @id`);
+      .input('actorId', sql.Int, actorId)
+      .query(deleteTaskWithDependencies('@id'));
 
+    if (!result.recordset[0]?.deletedCount) return { success: false, error: 'Задача недоступна' };
     return { success: true };
   } catch (error) {
     console.error('deleteTaskFromKanban error:', error);

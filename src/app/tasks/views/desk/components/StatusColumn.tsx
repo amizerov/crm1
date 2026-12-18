@@ -3,6 +3,7 @@
 import { MouseEvent, useEffect, useRef, useState, useCallback } from 'react';
 import TaskCard from './TaskCard';
 import type { SubtaskCounts } from '../../components/SubtaskProgress';
+import type { TaskDependency } from '../../../taskDependencies';
 
 interface Task {
   id: number;
@@ -62,6 +63,7 @@ interface StatusColumnProps {
   onOpenSubtasks?: (taskId: number) => void;
   today: number;
   isCompleted: boolean;
+  dependencies?: TaskDependency[];
 }
 
 export default function StatusColumn({
@@ -89,7 +91,8 @@ export default function StatusColumn({
   subtaskCounts,
   onOpenSubtasks,
   today,
-  isCompleted
+  isCompleted,
+  dependencies
 }: StatusColumnProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollbar, setShowScrollbar] = useState(false);
@@ -232,6 +235,7 @@ export default function StatusColumn({
                     isUpdating={isUpdating}
                     today={today}
                     isCompleted={isCompleted}
+                    blockers={dependencies?.filter(link => link.successorId === task.id && link.blocked)}
                     onMouseDown={onMouseDown}
                     onClick={() => !isDragging && onTaskClick(task)}
                     subtaskCounts={subtaskCounts?.get(task.id)}
