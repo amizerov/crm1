@@ -75,11 +75,11 @@ export default function KanbanBoard({
   
   // Кастомный drag and drop
   const [draggedTask, setDraggedTask] = useState<Task | null>(null);
-  const [dragOverStatus, setDragOverStatus] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [dragPosition, setDragPosition] = useState({ x: 0, y: 0 });
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const draggedElementRef = useRef<HTMLDivElement | null>(null);
+  const dragPointerRef = useRef<{ x: number; y: number } | null>(null);
   
   // Состояние для визуального индикатора позиции вставки
   const [insertPosition, setInsertPosition] = useState<{ statusId: number; index: number } | null>(null);
@@ -143,9 +143,10 @@ export default function KanbanBoard({
       const selectedTask = optimisticTasks.find(task => task.id === selectedTaskId);
       if (selectedTask) {
         // Увеличиваем задержку до окончания анимации панели (300ms + запас)
-        setTimeout(() => {
-          scrollToColumn(selectedTask.statusId, true); // force = true при открытии панели
+        const timer = window.setTimeout(() => {
+          if (!draggedElementRef.current) scrollToColumn(selectedTask.statusId, true);
         }, 350); // 300ms анимация панели + 50ms запас
+        return () => window.clearTimeout(timer);
       }
     }
   }, [selectedTaskId, rightPanelWidth]); // Добавлена зависимость от rightPanelWidth!
@@ -325,7 +326,7 @@ export default function KanbanBoard({
   };
 
   // Функция для определения позиции вставки
-  const getInsertPosition = (e: MouseEvent, statusId: number): number => {
+  const getInsertPosition = (mouseY: number, statusId: number): number => {
     if (!draggedTask) return 0;
     
     const columnElement = columnRefs.current.get(statusId);
@@ -352,8 +353,6 @@ export default function KanbanBoard({
       }) as HTMLElement[];
     
     if (taskCards.length === 0) return 0;
-    
-    const mouseY = e.clientY;
     
     // Находим ближайшую карточку
     for (let i = 0; i < taskCards.length; i++) {
@@ -397,44 +396,87 @@ export default function KanbanBoard({
   };
 
   useEffect(() => {
-    if (!isDragging) return;
+    if (!isDragging || !draggedTask) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
-      setDragPosition({
-        x: e.clientX,
-        y: e.clientY
-      });
+    const board = boardRef.current;
+    if (!board) return;
+    let scrollFrame = 0;
 
-      // Определяем, над какой колонкой находимся
-      const elements = document.elementsFromPoint(e.clientX, e.clientY);
-      const column = elements.find(el => el.hasAttribute('data-status-id'));
-      
-      if (column) {
-        const statusId = parseInt(column.getAttribute('data-status-id') || '0');
-        setDragOverStatus(statusId);
-        
-        // Определяем позицию вставки
-        const position = getInsertPosition(e, statusId);
-        setInsertPosition({ statusId, index: position });
-      } else {
-        setDragOverStatus(null);
-        setInsertPosition(null);
-      }
+    const findDropPosition = (x: number, y: number) => {
+      const column = document.elementFromPoint(x, y)?.closest('[data-status-id]');
+      if (!column || !board.contains(column)) return null;
+      const statusId = Number(column.getAttribute('data-status-id'));
+      return { statusId, index: getInsertPosition(y, statusId) };
     };
 
-    const handleMouseUp = async () => {
-      if (draggedTask && dragOverStatus) {
+    const updateDropPosition = (x: number, y: number) => {
+      const position = findDropPosition(x, y);
+      setInsertPosition(current =>
+        current?.statusId === position?.statusId && current?.index === position?.index ? current : position
+      );
+    };
+
+    const scrollDuringDrag = () => {
+      scrollFrame = 0;
+      const pointer = dragPointerRef.current;
+      if (!pointer) return;
+
+      const { x, y } = pointer;
+      const bounds = board.getBoundingClientRect();
+      const visibleRight = bounds.right - rightPanelWidth;
+      if (visibleRight <= bounds.left || x < bounds.left ||
+          x > bounds.right || y < bounds.top || y > bounds.bottom) return;
+
+      const scrollZone = Math.min(48, (visibleRight - bounds.left) / 2);
+      const leftEdge = bounds.left + scrollZone;
+      const rightEdge = visibleRight - scrollZone;
+      if (x >= leftEdge && x <= rightEdge) return;
+
+      const distance = x < leftEdge ? leftEdge - x : x - rightEdge;
+      const step = Math.max(2, Math.min(12, distance / 4));
+      const previousScroll = board.scrollLeft;
+      board.scrollLeft += x < leftEdge ? -step : step;
+      if (board.scrollLeft === previousScroll) return;
+
+      // Колонки смещаются под курсором даже без нового события mousemove.
+      updateDropPosition(x, y);
+      scrollFrame = window.requestAnimationFrame(scrollDuringDrag);
+    };
+
+    const cancelDrag = () => {
+      window.cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+      dragPointerRef.current = null;
+      draggedElementRef.current = null;
+      setIsDragging(false);
+      setDraggedTask(null);
+      setInsertPosition(null);
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!(e.buttons & 1)) {
+        cancelDrag();
+        return;
+      }
+      dragPointerRef.current = { x: e.clientX, y: e.clientY };
+      setDragPosition(dragPointerRef.current);
+      updateDropPosition(e.clientX, e.clientY);
+      if (!scrollFrame) scrollFrame = window.requestAnimationFrame(scrollDuringDrag);
+    };
+
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const dropPosition = dragPointerRef.current ? findDropPosition(e.clientX, e.clientY) : null;
+      cancelDrag();
+      if (dropPosition) {
         const oldStatusId = draggedTask.statusId;
-        const newStatusId = dragOverStatus;
+        const { statusId: newStatusId, index: targetPosition } = dropPosition;
         const taskId = draggedTask.id;
         const oldOrder = draggedTask.orderInStatus ?? 0;
         
         // Находим название нового статуса
         const newStatus = statuses.find(s => s.id === newStatusId);
         const newStatusName = newStatus?.status || '';
-        
-        // Определяем позицию вставки (если не была установлена, используем конец списка)
-        const targetPosition = insertPosition?.index ?? 0;
         
         console.log('🎯 Drag & Drop:', {
           taskId,
@@ -443,7 +485,7 @@ export default function KanbanBoard({
           newStatusId,
           oldOrder,
           targetPosition,
-          insertPosition
+          insertPosition: dropPosition
         });
         
         // 1. ОПТИМИСТИЧНОЕ ОБНОВЛЕНИЕ - пересчитываем порядок всех задач
@@ -515,13 +557,6 @@ export default function KanbanBoard({
           return updatedTasks;
         });
         
-        // 2. Сбрасываем состояние drag'а
-        setIsDragging(false);
-        setDraggedTask(null);
-        setDragOverStatus(null);
-        setInsertPosition(null);
-        draggedElementRef.current = null;
-        
         // 3. Помечаем задачу как обновляющуюся
         setUpdatingTasks(prev => new Set(prev).add(taskId));
         
@@ -567,24 +602,21 @@ export default function KanbanBoard({
             alert('Ошибка при перемещении задачи: ' + result.error);
           }
         });
-      } else {
-        // Если просто отпустили без перемещения
-        setIsDragging(false);
-        setDraggedTask(null);
-        setDragOverStatus(null);
-        setInsertPosition(null);
-        draggedElementRef.current = null;
       }
     };
 
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', cancelDrag);
+    if (dragPointerRef.current) scrollFrame = window.requestAnimationFrame(scrollDuringDrag);
 
     return () => {
+      window.cancelAnimationFrame(scrollFrame);
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', cancelDrag);
     };
-  }, [isDragging, draggedTask, dragOverStatus, insertPosition, onTaskCreated, statuses]);
+  }, [isDragging, draggedTask, optimisticTasks, rightPanelWidth, onTaskCreated, statuses]);
 
   return (
     <div 
@@ -615,7 +647,7 @@ export default function KanbanBoard({
             status={status}
             tasks={statusTasks}
             isPending={isPending}
-            dragOverStatus={dragOverStatus}
+            dragOverStatus={insertPosition?.statusId ?? null}
             insertPosition={insertPosition}
             updatingTasks={updatingTasks}
             isDragging={isDragging}
