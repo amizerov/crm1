@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { getDeadlineIndicator } from '../taskDates';
 
 interface DeadlineDateProps {
-  date: string;
+  date: string | Date;
   today: number;
   isCompleted: boolean;
   children: ReactNode;

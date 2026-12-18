@@ -111,3 +111,19 @@ test('Kanban links use the shared gutter or the nearest clear path through inter
     'M 0 160 H 30 V 155 H 200 V 180 H 370 H 400'
   );
 });
+
+test('calendar dates accept SQL Date objects and preserve timestamps on unchanged days', () => {
+  const { taskDateInput, formatShortTaskDate, taskDateForSave, getCalendarDay, getDeadlineIndicator } = load(
+    'src/app/tasks/views/taskDates.ts',
+  );
+  const original = new Date(2026, 11, 18, 15, 11);
+  const selected = '2026-12-19';
+  assert.equal(formatShortTaskDate(original), '18.12.26');
+  assert.equal(formatShortTaskDate('2026-12-18'), '18.12.26');
+  assert.equal(getDeadlineIndicator(original, getCalendarDay(new Date(2026, 11, 17))).percent, 75);
+  assert.equal(taskDateInput(original), '2026-12-18');
+  assert.equal(taskDateForSave('2026-12-18', '2026-12-18', original), original.toISOString());
+  assert.equal(taskDateForSave('', '2026-12-18', original), undefined);
+  assert.equal(taskDateForSave(selected, '2026-12-18', original), new Date(2026, 11, 19, 0).toISOString());
+  assert.equal(taskDateForSave(selected, '2026-12-18', original, true), new Date(2026, 11, 19, 23, 59, 59).toISOString());
+});

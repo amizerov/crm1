@@ -50,6 +50,8 @@ test('saving from the read-mode description updates the sidebar after the databa
     './SubtaskProgress': { default: () => null },
     './DeadlineDate': { default: () => null },
     './PriorityFire': { default: () => null },
+    './TaskDatePicker': { default: () => null },
+    '../taskDates': load('views/taskDates.ts'),
     '../project/components/TiptapEditor': { default: TiptapEditor },
   });
   const sidebar = TaskDetailsTab({

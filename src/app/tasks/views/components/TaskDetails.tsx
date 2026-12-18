@@ -1,8 +1,10 @@
 'use client';
 
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { useConfirmation } from '@/components/ConfirmationProvider';
+import { taskDateForSave, taskDateInput } from '../taskDates';
 import Link from 'next/link';
-import { useEffect, useRef, useState, useTransition, useCallback } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { updateTaskFromKanban } from '../../actions/updateTaskFromKanban';
 import { deleteTaskFromKanban } from '../../actions/deleteTaskFromKanban';
 import { getTaskStatuses } from '../../actions/getTaskStatuses';
@@ -66,45 +68,8 @@ interface TaskDetailsPanelProps {
 }
 
 export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, subtaskCounts, onOpenSubtasks, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
-  // Вспомогательная функция для форматирования дат для полей ввода
-  const formatDateForInput = useCallback((dateInput?: string | Date | null) => {
-    if (!dateInput) return '';
-    try {
-      let date: Date;
-      
-      // Если уже объект Date, используем его
-      if (dateInput instanceof Date) {
-        date = dateInput;
-      } else {
-        // Если строка, парсим её
-        const dateString = String(dateInput).trim();
-        
-        // Преобразуем в ISO формат если нужно
-        const isoString = dateString.includes(' ') 
-          ? dateString.replace(' ', 'T') 
-          : dateString;
-        
-        date = new Date(isoString);
-      }
-      
-      // Проверяем валидность даты
-      if (isNaN(date.getTime())) {
-        return '';
-      }
-      
-      // Преобразуем в формат для datetime-local: "2025-10-06T12:00"
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      const hours = String(date.getHours()).padStart(2, '0');
-      const minutes = String(date.getMinutes()).padStart(2, '0');
-      
-      return `${year}-${month}-${day}T${hours}:${minutes}`;
-    } catch (error) {
-      console.error('Error formatting date for input:', dateInput, error);
-      return '';
-    }
-  }, []);
+  const requestConfirmation = useConfirmation();
+
 
   const panelRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => {
@@ -150,9 +115,10 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
     priorityId: task.priorityId || 0,
     executorId: task.executorId || 0,
     typeId: task.typeId || 0,
-    startDate: formatDateForInput(task.startDate),
-    dedline: formatDateForInput(task.dedline)
+    startDate: taskDateInput(task.startDate),
+    dedline: taskDateInput(task.dedline)
   });
+  const editSnapshot = useRef(formData);
   
   // Обновляем formData при изменении task
   useEffect(() => {
@@ -164,10 +130,10 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
       priorityId: task.priorityId || 0,
       executorId: task.executorId || 0,
       typeId: task.typeId || 0,
-      startDate: formatDateForInput(task.startDate),
-      dedline: formatDateForInput(task.dedline)
+      startDate: taskDateInput(task.startDate),
+      dedline: taskDateInput(task.dedline)
     });
-  }, [task, formatDateForInput, isEditing]);
+  }, [task, isEditing]);
   const [statuses, setStatuses] = useState<Array<{id: number; status: string}>>([]);
   const [priorities, setPriorities] = useState<Array<{id: number; priority: string}>>([]);
   const [employeeOptions, setEmployeeOptions] = useState<{
@@ -285,31 +251,8 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
     startTransition(async () => {
       try {
 
-        // Преобразуем формат datetime-local (YYYY-MM-DDTHH:mm) в формат БД (YYYY-MM-DD HH:mm:ss)
-        const formatForDB = (dateStr: string | undefined) => {
-          try {
-            if (!dateStr) return undefined;
-            
-            // Конвертируем в строку на всякий случай
-            const str = String(dateStr);
-            
-            // Проверяем, что это строка в формате datetime-local (YYYY-MM-DDTHH:mm)
-            if (str.includes('T')) {
-              // datetime-local дает строку типа "2025-10-06T12:00"
-              // Просто заменяем T на пробел и добавляем :00 для секунд
-              return str.replace('T', ' ') + ':00';
-            }
-            
-            // Если это уже SQL формат, возвращаем как есть
-            return str;
-          } catch (error) {
-            console.error('Error formatting date for DB:', error);
-            return undefined;
-          }
-        };
-
-        const sd = formatForDB(formData.startDate);
-        const dd = formatForDB(formData.dedline);
+        const sd = taskDateForSave(formData.startDate, editSnapshot.current.startDate, task.startDate);
+        const dd = taskDateForSave(formData.dedline, editSnapshot.current.dedline, task.dedline, true);
 
         const result = await updateTaskFromKanban({
           id: task.id,
@@ -350,20 +293,9 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
               updatedAt: new Date()
             };
             
-            // Добавляем startDate если есть
-            if (sd) {
-              updateData.startDate = new Date(sd);
-            } else {
-              updateData.startDate = null;
-            }
-            
-            // Добавляем dedline если есть
-            if (dd) {
-              updateData.dedline = new Date(dd);
-            } else {
-              updateData.dedline = null;
-            }
-            
+            updateData.startDate = sd;
+            updateData.dedline = dd;
+
             return updateData;
           });
           
@@ -393,10 +325,24 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
       priorityId: task.priorityId || 0,
       executorId: task.executorId || 0,
       typeId: task.typeId || 0,
-      startDate: formatDateForInput(task.startDate),
-      dedline: formatDateForInput(task.dedline)
+      startDate: taskDateInput(task.startDate),
+      dedline: taskDateInput(task.dedline)
     });
     setIsEditing(false);
+  };
+
+  const handleOpenSubtasks = async () => {
+    if (!onOpenSubtasks || isSaving) return;
+    if (isEditing && JSON.stringify(formData) !== JSON.stringify(editSnapshot.current)) {
+      const confirmed = await requestConfirmation({
+        title: 'Открыть подзадачи без сохранения?',
+        message: 'Изменения задачи будут потеряны.',
+        confirmLabel: 'Открыть подзадачи',
+        variant: 'neutral',
+      });
+      if (!confirmed) return;
+    }
+    onOpenSubtasks();
   };
   
   const handleDelete = async () => {
@@ -588,7 +534,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
           {isEditing ? (
             <>
               {/* Информация о создании задачи */}
-              <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                 <span>
                   Создано: {formatDate(task.dtc)}
                 </span>
@@ -600,40 +546,26 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
               </div>
               
               {/* Кнопки управления */}
-              <div className="flex items-center gap-2">
+              <div role="group" aria-label="Изменения задачи" className="flex shrink-0 items-center gap-1.5">
                 <button
+                  type="button"
                   onClick={handleSave}
                   disabled={isSaving || !formData.taskName.trim()}
-                  className="
-                    w-8 h-8 
-                    bg-slate-600 hover:bg-slate-700 
-                    disabled:bg-slate-400 disabled:cursor-not-allowed
-                    text-white 
-                    rounded 
-                    flex items-center justify-center
-                    transition-colors 
-                    cursor-pointer
-                  "
-                  title="Сохранить"
+                  className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-700 px-2.5 text-xs font-medium text-white shadow-xs transition-colors enabled:hover:bg-slate-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-500 dark:bg-slate-600 dark:enabled:hover:bg-slate-500"
                 >
-                  💾
+                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 12 4 4L19 6" />
+                  </svg>
+                  {isSaving ? 'Сохранение…' : 'Сохранить'}
                 </button>
                 <button
+                  type="button"
                   onClick={handleCancel}
                   disabled={isSaving}
-                  className="
-                    w-8 h-8 
-                    bg-slate-500 hover:bg-slate-600 
-                    disabled:bg-slate-400 disabled:cursor-not-allowed
-                    text-white 
-                    rounded 
-                    flex items-center justify-center
-                    transition-colors 
-                    cursor-pointer
-                  "
-                  title="Отмена"
+                  className="inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 shadow-xs transition-colors enabled:hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:enabled:hover:bg-slate-700"
                 >
-                  ❌
+                  Отмена
                 </button>
               </div>
             </>
@@ -656,7 +588,10 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
                 className="flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 shadow-xs dark:border-slate-600 dark:bg-slate-800">
                 <button
                   type="button"
-                  onClick={() => setIsEditing(true)}
+                  onClick={() => {
+                    editSnapshot.current = formData;
+                    setIsEditing(true);
+                  }}
                   className="grid size-8 cursor-pointer place-items-center rounded-md text-slate-600 transition-colors hover:bg-slate-200 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-slate-500 active:bg-slate-300 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white dark:active:bg-slate-600"
                   title="Редактировать задачу"
                   aria-label="Редактировать задачу"
@@ -703,7 +638,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             employees={employees}
             taskTypes={taskTypes}
             subtaskCounts={subtaskCounts}
-            onOpenSubtasks={onOpenSubtasks}
+            onOpenSubtasks={onOpenSubtasks ? handleOpenSubtasks : undefined}
             today={today}
             isCompleted={completedStatuses.has(task.statusId)}
             onFormDataChange={setFormData}

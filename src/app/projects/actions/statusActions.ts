@@ -5,6 +5,7 @@ import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { projectAccessCondition } from '@/app/tasks/views/project/projectAccess';
+import { taskMutationTransaction } from '@/app/tasks/taskDependencySql';
 
 export interface StatusTask {
   id: number;
@@ -114,33 +115,76 @@ export async function createProjectStatusesFromDefault(projectId: number) {
 export async function createProjectStatus(input: {
   projectId: number;
   status: string;
-  stepOrder: number;
+  stepOrder?: number;
   description?: string;
 }) {
-  await requireApprovedUser();
+  const userId = await requireApprovedUser();
   try {
     const { projectId, status, stepOrder, description } = input;
 
-    if (!status?.trim()) {
+    const name = status?.trim();
+    if (!name) {
       return { success: false, error: 'Название статуса обязательно' };
     }
+    if (!Number.isInteger(projectId) || projectId < 1 || projectId > 2147483647 || name.length > 150 ||
+      (stepOrder !== undefined && (!Number.isInteger(stepOrder) || stepOrder < 1 || stepOrder > 2147483647))) {
+      return { success: false, error: 'Укажите проект и название колонки не длиннее 150 символов' };
+    }
 
-    const result = await query(
-      `INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description)
-       OUTPUT INSERTED.id
-       VALUES (@projectId, @stepOrder, @status, @statusEng, @description)`,
+    const [result, ...otherStatuses] = await query(
+      taskMutationTransaction(`
+        DECLARE @createdStatusId INT, @result NVARCHAR(20);
+        IF NOT EXISTS (SELECT 1 FROM Project p WITH (UPDLOCK, HOLDLOCK)
+          WHERE p.id = @projectId AND ${projectAccessCondition('@userId')})
+          SET @result = 'unavailable';
+        ELSE IF EXISTS (SELECT 1 FROM StatusTask WITH (UPDLOCK, HOLDLOCK)
+          WHERE projectId = @projectId AND LOWER(TRIM(status)) = LOWER(@status))
+          SET @result = 'duplicate';
+        ELSE
+        BEGIN
+          DECLARE @position INT = @stepOrder;
+          IF @position IS NULL
+          BEGIN
+            SELECT @position = MIN(stepOrder) FROM StatusTask WITH (UPDLOCK, HOLDLOCK)
+            WHERE projectId = @projectId AND (
+              LOWER(TRIM(status)) IN (N'готово', N'выполнено', N'завершено', N'done', N'completed')
+              OR LOWER(TRIM(statusEng)) IN (N'done', N'completed', N'finished')
+            );
+            IF @position IS NULL
+              SELECT @position = COALESCE(MAX(stepOrder), 0) + 1 FROM StatusTask WITH (UPDLOCK, HOLDLOCK) WHERE projectId = @projectId;
+            ELSE
+              UPDATE StatusTask SET stepOrder = stepOrder + 1 WHERE projectId = @projectId AND stepOrder >= @position;
+          END;
+
+          INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description)
+          VALUES (@projectId, @position, @status, @statusEng, @description);
+          SET @createdStatusId = CONVERT(INT, SCOPE_IDENTITY());
+          SET @result = 'saved';
+        END;
+        SELECT @result AS result, @createdStatusId AS statusId,
+          s.id, s.projectId, s.stepOrder, s.status, s.statusEng, s.description
+        FROM (VALUES (1)) outcome(marker)
+        LEFT JOIN StatusTask s ON @result = 'saved' AND s.projectId = @projectId
+        ORDER BY s.stepOrder, s.id;
+      `),
       {
+        userId,
         projectId,
-        stepOrder,
-        status: status.trim(),
-        statusEng: status.trim().replace(/\s+/g, '_'),
+        stepOrder: stepOrder ?? null,
+        status: name,
+        statusEng: name.replace(/\s+/g, '_'),
         description: description?.trim() || null
       }
     );
 
-    const resultArray = result as any[];
+    if (result?.result === 'duplicate') return { success: false, error: 'Колонка с таким названием уже есть' };
+    if (!result?.statusId) return { success: false, error: 'Проект недоступен' };
     revalidatePath(`/projects/${projectId}`);
-    return { success: true, statusId: resultArray[0]?.id };
+    const statuses: StatusTask[] = [result, ...otherStatuses].map(
+      ({ id, projectId, stepOrder, status, statusEng, description }) =>
+        ({ id, projectId, stepOrder, status, statusEng, description })
+    );
+    return { success: true, statusId: result.statusId as number, statuses };
   } catch (error) {
     console.error('createProjectStatus error:', error);
     return { success: false, error: 'Ошибка при создании статуса' };

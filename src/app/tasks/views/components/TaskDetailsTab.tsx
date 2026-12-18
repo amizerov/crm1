@@ -6,6 +6,8 @@ import TaskDescription from './TaskDescription';
 import SubtaskProgress, { type SubtaskCounts } from './SubtaskProgress';
 import DeadlineDate from './DeadlineDate';
 import PriorityFire from './PriorityFire';
+import TaskDatePicker from './TaskDatePicker';
+import { formatLongTaskDate } from '../taskDates';
 import TiptapEditor from '../project/components/TiptapEditor';
 
 interface Task {
@@ -113,84 +115,9 @@ export default function TaskDetailsTab({
     }
   };
 
-  const formatDate = (dateInput: string | Date | null) => {
-    if (!dateInput) return 'Не указано';
-    
-    try {
-      let date: Date;
-      
-      // Если уже объект Date, используем его
-      if (dateInput instanceof Date) {
-        date = dateInput;
-      } else {
-        // Если строка, парсим её
-        const dateString = String(dateInput).trim();
-        
-        // Преобразуем в ISO формат если нужно
-        const isoString = dateString.includes(' ') 
-          ? dateString.replace(' ', 'T') 
-          : dateString;
-        
-        date = new Date(isoString);
-      }
-      
-      // Проверяем валидность даты
-      if (isNaN(date.getTime())) {
-        return 'Не указано';
-      }
-      
-      const formatted = date.toLocaleString('ru-RU', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-      return formatted;
-    } catch (error) {
-      console.error('Error formatting date:', dateInput, error);
-      return 'Не указано';
-    }
-  };
-
-  const formatDateForInput = (dateInput?: string | Date) => {
-    if (!dateInput) return '';
-    try {
-      let date: Date;
-      
-      // Если уже объект Date, используем его
-      if (dateInput instanceof Date) {
-        date = dateInput;
-      } else {
-        // Если строка, парсим её
-        const dateString = String(dateInput).trim();
-        
-        // Преобразуем в ISO формат если нужно
-        const isoString = dateString.includes(' ') 
-          ? dateString.replace(' ', 'T') 
-          : dateString;
-        
-        date = new Date(isoString);
-      }
-      
-      // Проверяем валидность даты
-      if (isNaN(date.getTime())) {
-        return '';
-      }
-      
-      // Преобразуем в формат для datetime-local: "2025-10-06T12:00"
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      const hours = String(date.getHours()).padStart(2, '0');
-      const minutes = String(date.getMinutes()).padStart(2, '0');
-      
-      return `${year}-${month}-${day}T${hours}:${minutes}`;
-    } catch (error) {
-      console.error('Error formatting date for input:', dateInput, error);
-      return '';
-    }
-  };
+  const subtaskControls = (onOpenSubtasks || subtaskCounts) && (
+    <SubtaskProgress counts={subtaskCounts} size="large" onOpen={onOpenSubtasks} className="justify-self-start" />
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -201,7 +128,7 @@ export default function TaskDetailsTab({
 
       {isEditing ? (
         <div className="flex flex-col flex-1 min-h-0">
-          <div className="max-h-[65%] shrink-0 overflow-y-auto overscroll-contain">
+          <div className="@container max-h-[65%] shrink-0 overflow-y-auto overscroll-contain">
             {/* Название */}
             <div className="mb-3 flex-shrink-0">
               <input
@@ -215,80 +142,75 @@ export default function TaskDetailsTab({
             </div>
 
             {/* Список полей */}
-            <div className="space-y-2 text-sm flex-shrink-0">
-              {/* Приоритет */}
-              <div className="flex items-center gap-3">
-                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Приоритет:</label>
-                <select
-                  value={formData.priorityId}
-                  onChange={(e) => onFormDataChange({...formData, priorityId: Number(e.target.value)})}
-                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-                >
-                  <option value="0">Не выбрано</option>
-                  {priorities.map(priority => (
-                    <option key={priority.id} value={priority.id}>{priority.priority}</option>
-                  ))}
-                </select>
-              </div>
+            <div className="grid items-start gap-x-5 gap-y-3 @min-[27rem]:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="min-w-0 space-y-2 text-sm">
+                {/* Приоритет */}
+                <div className="flex items-center gap-3">
+                  <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Приоритет:</label>
+                  <select
+                    value={formData.priorityId}
+                    onChange={(e) => onFormDataChange({...formData, priorityId: Number(e.target.value)})}
+                    className="min-w-0 max-w-56 flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                  >
+                    <option value="0">Не выбрано</option>
+                    {priorities.map(priority => (
+                      <option key={priority.id} value={priority.id}>{priority.priority}</option>
+                    ))}
+                  </select>
+                </div>
 
-              {/* Тип задачи */}
-              <div className="flex items-center gap-3">
-                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Тип задачи:</label>
-                <select
-                  value={formData.typeId}
-                  onChange={(e) => onFormDataChange({...formData, typeId: Number(e.target.value)})}
-                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-                >
-                  <option value="0">Не выбрано</option>
-                  {taskTypes.map(taskType => (
-                    <option key={taskType.id} value={taskType.id}>
-                      {taskType.typeName}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                {/* Тип задачи */}
+                <div className="flex items-center gap-3">
+                  <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Тип задачи:</label>
+                  <select
+                    value={formData.typeId}
+                    onChange={(e) => onFormDataChange({...formData, typeId: Number(e.target.value)})}
+                    className="min-w-0 max-w-56 flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                  >
+                    <option value="0">Не выбрано</option>
+                    {taskTypes.map(taskType => (
+                      <option key={taskType.id} value={taskType.id}>
+                        {taskType.typeName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              {/* Исполнитель */}
-              <div className="flex items-center gap-3">
-                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Исполнитель:</label>
-                <select
-                  value={formData.executorId}
-                  onChange={(e) => onFormDataChange({...formData, executorId: Number(e.target.value)})}
-                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-                >
-                  <option value="0">Не назначен</option>
-                  {Boolean(formData.executorId) && !employees.some(employee => employee.id === formData.executorId) && (
-                    <option value={formData.executorId} disabled>
-                      {formData.executorId === task.executorId ? task.executorName || 'Текущий исполнитель' : 'Исполнитель недоступен'}
-                    </option>
-                  )}
-                  {employees.map(employee => (
-                    <option key={employee.id} value={employee.id}>{employee.displayName || employee.Name}</option>
-                  ))}
-                </select>
-              </div>
+                {/* Исполнитель */}
+                <div className="flex items-center gap-3">
+                  <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Исполнитель:</label>
+                  <select
+                    value={formData.executorId}
+                    onChange={(e) => onFormDataChange({...formData, executorId: Number(e.target.value)})}
+                    className="min-w-0 max-w-56 flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                  >
+                    <option value="0">Не назначен</option>
+                    {Boolean(formData.executorId) && !employees.some(employee => employee.id === formData.executorId) && (
+                      <option value={formData.executorId} disabled>
+                        {formData.executorId === task.executorId ? task.executorName || 'Текущий исполнитель' : 'Исполнитель недоступен'}
+                      </option>
+                    )}
+                    {employees.map(employee => (
+                      <option key={employee.id} value={employee.id}>{employee.displayName || employee.Name}</option>
+                    ))}
+                  </select>
+                </div>
 
-              {/* Дата начала */}
-              <div className="flex items-center gap-3">
-                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Начало:</label>
-                <input
-                  type="datetime-local"
-                  value={formatDateForInput(formData.startDate)}
-                  onChange={(e) => onFormDataChange({...formData, startDate: e.target.value})}
-                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-                />
-              </div>
+                {/* Дата начала */}
+                <div className="flex items-center gap-3">
+                  <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Начало:</label>
+                  <TaskDatePicker label="Начало работ" value={formData.startDate}
+                    onChange={startDate => onFormDataChange({ ...formData, startDate })} />
+                </div>
 
-              {/* Дедлайн */}
-              <div className="flex items-center gap-3">
-                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Дедлайн:</label>
-                <input
-                  type="datetime-local"
-                  value={formatDateForInput(formData.dedline)}
-                  onChange={(e) => onFormDataChange({...formData, dedline: e.target.value})}
-                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-                />
+                {/* Дедлайн */}
+                <div className="flex items-center gap-3">
+                  <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Дедлайн:</label>
+                  <TaskDatePicker label="Дедлайн" value={formData.dedline}
+                    onChange={dedline => onFormDataChange({ ...formData, dedline })} />
+                </div>
               </div>
+              {subtaskControls}
             </div>
 
           </div>
@@ -384,7 +306,7 @@ export default function TaskDetailsTab({
                 <div className="flex items-center gap-3">
                   <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Начало работ:</span>
                   <span className="text-slate-700 dark:text-slate-300">
-                    {task.startDate ? formatDate(task.startDate) : 'Не указано'}
+                    {task.startDate ? formatLongTaskDate(task.startDate) : 'Не указано'}
                   </span>
                 </div>
 
@@ -394,7 +316,7 @@ export default function TaskDetailsTab({
                   <span className="text-slate-700 dark:text-slate-300">
                     {task.dedline ? (
                       <DeadlineDate date={task.dedline} today={today} isCompleted={isCompleted}>
-                        {formatDate(task.dedline)}
+                        {formatLongTaskDate(task.dedline)}
                       </DeadlineDate>
                     ) : 'Не указан'}
                   </span>
@@ -411,14 +333,7 @@ export default function TaskDetailsTab({
                 )}
               </div>
 
-              {(onOpenSubtasks || subtaskCounts) && (
-                <SubtaskProgress
-                  counts={subtaskCounts}
-                  size="large"
-                  onOpen={onOpenSubtasks}
-                  className="justify-self-start"
-                />
-              )}
+              {subtaskControls}
             </div>
 
           </div>

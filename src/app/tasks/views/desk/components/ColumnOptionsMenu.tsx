@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react';
 
 const optionStyle = 'block w-full cursor-pointer rounded px-2.5 py-1.5 text-left text-sm hover:bg-slate-100 focus-visible:bg-slate-100 disabled:cursor-default disabled:opacity-40 dark:hover:bg-slate-700 dark:focus-visible:bg-slate-700';
 
@@ -82,18 +82,26 @@ function OptionsMenu({ label, children, onDismiss }: {
   );
 }
 
-export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, locked, onToggleLock }: {
+export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, locked, onToggleLock, onAddColumn }: {
   showHidden: boolean;
   hasHidden: boolean;
   onToggle: () => void;
   isLoading: boolean;
   locked: boolean;
   onToggleLock: () => void;
+  onAddColumn: (name: string) => Promise<boolean>;
 }) {
+  const [name, setName] = useState<string>();
+  const [isAdding, startAdding] = useTransition();
+
   return (
-    <OptionsMenu label="Настройки доски">
-      {close => (
+    <OptionsMenu label="Настройки доски" onDismiss={() => setName(undefined)}>
+      {close => name === undefined || locked ? (
         <>
+          <button type="button" className={optionStyle} disabled={locked || isAdding}
+            title={locked ? 'Сначала разблокируйте колонки' : undefined} onClick={() => setName('')}>
+            Добавить колонку
+          </button>
           <button type="button" className={optionStyle} aria-pressed={showHidden} disabled={!hasHidden && !showHidden}
             onClick={() => { onToggle(); close(); }}>
             {showHidden ? '✓ ' : ''}Показать скрытые колонки
@@ -103,6 +111,24 @@ export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, l
             {locked ? 'Разблокировать колонки' : 'Заблокировать колонки'}
           </button>
         </>
+      ) : (
+        <form className="space-y-2 p-2" onSubmit={event => {
+          event.preventDefault();
+          if (isAdding || !name.trim()) return;
+          startAdding(async () => {
+            if (await onAddColumn(name.trim())) close();
+          });
+        }}>
+          <label className="block text-xs">
+            Название колонки
+            <input autoFocus className="mt-1 w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-600"
+              maxLength={150} value={name} onChange={event => setName(event.target.value)} disabled={isAdding} />
+          </label>
+          <button type="submit" className={optionStyle} disabled={isAdding || !name.trim()}>
+            {isAdding ? 'Добавление…' : 'Добавить'}
+          </button>
+          <button type="button" className={optionStyle} disabled={isAdding} onClick={() => setName(undefined)}>Отмена</button>
+        </form>
       )}
     </OptionsMenu>
   );

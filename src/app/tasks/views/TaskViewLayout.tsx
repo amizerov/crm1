@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, useTransition } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { getTasks, getAllTasks } from '../actions/getTasks';
 import { getProjectsByCompanyForFilter } from '../actions/getProjects';
@@ -16,7 +16,7 @@ import InboxView from './inbox/InboxView';
 import ProjectView from './project/ProjectView';
 import Discussion from './project/components/Discussion';
 import type { TaskViewMode } from '../types';
-import { StatusTask } from '@/app/projects/actions/statusActions';
+import { createProjectStatus, type StatusTask } from '@/app/projects/actions/statusActions';
 import { filterTasksByEmployees } from '@/lib/taskFilters';
 import { notify } from '@/lib/notifications';
 import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
@@ -103,6 +103,11 @@ export default function TaskViewLayout({
   
   const [selectedCompanyId, setSelectedCompanyId] = useState<number>(initialCompanyId);
   const [selectedProjectId, setSelectedProjectId] = useState<number>(0);
+  const activeProject = useRef(selectedProjectId);
+
+  useEffect(() => {
+    activeProject.current = selectedProjectId;
+  }, [selectedProjectId]);
 
   const [projects, setProjects] = useState<{ id: number; projectName: string }[]>([]);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -189,11 +194,35 @@ export default function TaskViewLayout({
     ? expandedKanban.tasks
     : undefined;
   const kanbanColumns = useKanbanColumns(currentUserId, selectedProjectId, currentStatuses, Boolean(expandedTasks));
+  const addColumn = async (name: string) => {
+    if (!projectAvailable || kanbanColumns.locked) return false;
+
+    try {
+      const result = await createProjectStatus({ projectId: selectedProjectId, status: name });
+      if (!result.success || !result.statuses) {
+        notify(result.error || 'Не удалось добавить колонку');
+        return false;
+      }
+
+      if (activeProject.current === selectedProjectId) {
+        setCurrentStatuses(result.statuses);
+        if (!kanbanColumns.showHidden && hiddenKanbanStatuses.some(hidden => hidden === name)) {
+          kanbanColumns.toggleShowHidden();
+        }
+      }
+      notify('Колонка добавлена', 'success');
+      return true;
+    } catch {
+      notify('Не удалось добавить колонку');
+      return false;
+    }
+  };
   const boardOptions = (
-    <BoardOptionsMenu showHidden={kanbanColumns.showHidden} hasHidden={kanbanColumns.hasHidden}
+    <BoardOptionsMenu key={selectedProjectId} showHidden={kanbanColumns.showHidden} hasHidden={kanbanColumns.hasHidden}
       onToggle={kanbanColumns.toggleShowHidden}
       locked={kanbanColumns.locked}
       onToggleLock={kanbanColumns.toggleLock}
+      onAddColumn={addColumn}
       isLoading={kanbanColumns.showHidden && loadExpandedKanban && !expandedTasks} />
   );
   const projectTasks = useMemo(() => expandedTasks
