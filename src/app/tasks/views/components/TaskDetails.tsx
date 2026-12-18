@@ -18,6 +18,7 @@ import TaskActionsTab from './TaskActionsTab';
 import TaskDocumentsTab from './TaskDocumentsTab';
 import { getTaskDocuments } from '../../actions/taskDocuments';
 import TaskHistoryTab from './TaskHistoryTab';
+import type { SubtaskCounts } from './SubtaskProgress';
 
 type TabType = 'details' | 'actions' | 'documents' | 'history';
 
@@ -56,9 +57,13 @@ interface TaskDetailsPanelProps {
   onTaskUpdated?: () => void;
   onDescriptionSaved: (taskId: number, description: string) => void;
   onTaskDeleted?: (taskId: number) => void;
+  subtaskCounts?: SubtaskCounts;
+  onOpenSubtasks?: () => void;
+  today: number;
+  completedStatuses: ReadonlySet<number>;
 }
 
-export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted }: TaskDetailsPanelProps) {
+export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, subtaskCounts, onOpenSubtasks, today, completedStatuses }: TaskDetailsPanelProps) {
   // Вспомогательная функция для форматирования дат для полей ввода
   const formatDateForInput = useCallback((dateInput?: string | Date | null) => {
     if (!dateInput) return '';
@@ -676,7 +681,9 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
       )}
 
       {/* Содержимое */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className={`min-h-0 flex-1 p-4 ${activeTab === 'details'
+        ? 'overflow-hidden'
+        : 'space-y-4 overflow-y-auto'}`}>
         {/* Вкладка Детали */}
         {activeTab === 'details' && (
           <TaskDetailsTab
@@ -687,6 +694,10 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             priorities={priorities}
             employees={employees}
             taskTypes={taskTypes}
+            subtaskCounts={subtaskCounts}
+            onOpenSubtasks={onOpenSubtasks}
+            today={today}
+            isCompleted={completedStatuses.has(task.statusId)}
             onFormDataChange={setFormData}
             onDescriptionUpdate={description => {
               setTask(previous => previous.id === task.id ? { ...previous, description } : previous);

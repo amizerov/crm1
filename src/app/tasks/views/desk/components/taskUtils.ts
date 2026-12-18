@@ -19,9 +19,3 @@ export const getPriorityBadgeColor = (priorityName?: string) => {
     default: return '#64748b';
   }
 };
-
-export const formatDate = (dateStr?: string) => {
-  if (!dateStr) return null;
-  const date = new Date(dateStr);
-  return date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
-};

@@ -100,7 +100,7 @@ export default function TaskDescription({
             </svg>
           </button>
         </div>
-        <div className="text-sm text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 p-3 rounded min-h-[100px] overflow-y-auto flex-1 mb-4">
+        <div className="min-h-0 flex-1 overflow-hidden rounded bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-400">
           {/* Используем TiptapEditor в режиме только для чтения */}
           <TiptapEditor
             content={description || '<p>Описание не указано</p>'}
@@ -108,6 +108,8 @@ export default function TaskDescription({
             editable={false}
             projectId={projectId}
             taskId={taskId}
+            customHeight="100%"
+            minHeight="0"
           />
         </div>
       </div>

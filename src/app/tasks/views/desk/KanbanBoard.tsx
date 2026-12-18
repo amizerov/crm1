@@ -7,6 +7,7 @@ import { updateTaskStatus } from '../../actions/updateTaskStatus';
 import { updateTaskOrder } from '../../actions/updateTaskOrder';
 import TaskCard from './components/TaskCard';
 import StatusColumn from './components/StatusColumn';
+import type { SubtaskCounts } from '../components/SubtaskProgress';
 
 interface Task {
   id: number;
@@ -38,6 +39,10 @@ interface Status {
   status: string;
 }
 
+function compareTaskOrder(a: Task, b: Task) {
+  return (a.orderInStatus ?? 2147483647) - (b.orderInStatus ?? 2147483647) || a.id - b.id;
+}
+
 interface KanbanBoardProps {
   tasks: Task[];
   statuses: Status[];
@@ -48,6 +53,11 @@ interface KanbanBoardProps {
   onTaskCreated?: () => void;
   onTaskDeleted?: (taskId: number) => void;
   selectedTaskId?: number;
+  parentId?: number;
+  subtaskCounts?: ReadonlyMap<number, SubtaskCounts>;
+  onOpenSubtasks?: (taskId: number) => void;
+  completedStatuses: ReadonlySet<number>;
+  today: number;
 }
 
 export default function KanbanBoard({ 
@@ -59,7 +69,12 @@ export default function KanbanBoard({
   projectId,
   onTaskCreated,
   onTaskDeleted,
-  selectedTaskId
+  selectedTaskId,
+  parentId,
+  subtaskCounts,
+  onOpenSubtasks,
+  completedStatuses,
+  today
 }: KanbanBoardProps) {
   const [addingToStatus, setAddingToStatus] = useState<number | null>(null);
   const [newTaskName, setNewTaskName] = useState('');
@@ -279,8 +294,8 @@ export default function KanbanBoard({
   const tasksByStatus = statuses.map(status => ({
     status,
     tasks: optimisticTasks
-      .filter(task => task.statusId === status.id && task.level === 0) // Только корневые задачи
-      .sort((a, b) => (a.orderInStatus || 0) - (b.orderInStatus || 0)) // Сортировка по порядку
+      .filter(task => task.statusId === status.id)
+      .sort(compareTaskOrder)
   }));
 
   const handleAddTask = (statusId: number) => {
@@ -294,7 +309,8 @@ export default function KanbanBoard({
           taskName: newTaskName.trim(),
           statusId,
           companyId,
-          projectId
+          projectId,
+          parentId
         });
 
         if (result?.success) {
@@ -335,15 +351,6 @@ export default function KanbanBoard({
     // Находим контейнер с задачами
     const tasksContainer = columnElement.querySelector('[data-tasks-container]');
     if (!tasksContainer) return 0;
-    
-    // Получаем задачи этой колонки из данных (не из DOM)
-    const columnTasks = optimisticTasks.filter(
-      task => task.statusId === statusId && 
-              task.level === 0 && 
-              task.id !== draggedTask.id // Исключаем перетаскиваемую
-    ).sort((a, b) => (a.orderInStatus || 0) - (b.orderInStatus || 0));
-    
-    if (columnTasks.length === 0) return 0;
     
     // Получаем DOM элементы для вычисления позиции
     const taskCards = Array.from(tasksContainer.querySelectorAll('[data-task-card]'))
@@ -472,102 +479,37 @@ export default function KanbanBoard({
         const oldStatusId = draggedTask.statusId;
         const { statusId: newStatusId, index: targetPosition } = dropPosition;
         const taskId = draggedTask.id;
-        const oldOrder = draggedTask.orderInStatus ?? 0;
-        
-        // Находим название нового статуса
-        const newStatus = statuses.find(s => s.id === newStatusId);
-        const newStatusName = newStatus?.status || '';
-        
-        console.log('🎯 Drag & Drop:', {
-          taskId,
-          taskName: draggedTask.taskName,
-          oldStatusId,
-          newStatusId,
-          oldOrder,
-          targetPosition,
-          insertPosition: dropPosition
+        const draggedParentId = draggedTask.parentId ?? null;
+        const newStatusName = statuses.find(status => status.id === newStatusId)?.status ?? '';
+        const visibleTargetTasks = optimisticTasks
+          .filter(task => task.statusId === newStatusId && task.id !== taskId)
+          .sort(compareTaskOrder);
+        const isSibling = (task: Task) => (task.parentId ?? null) === draggedParentId;
+        const nextSibling = visibleTargetTasks.slice(targetPosition).find(isSibling);
+        const previousSibling = visibleTargetTasks.slice(0, targetPosition).filter(isSibling).at(-1);
+
+        setOptimisticTasks(current => {
+          const movedTask = current.find(task => task.id === taskId);
+          if (!movedTask) return current;
+
+          const destination = current
+            .filter(task => task.id !== taskId && task.statusId === newStatusId && isSibling(task))
+            .sort(compareTaskOrder);
+          const siblingIndex = destination.findIndex(task => task.id === (nextSibling?.id ?? previousSibling?.id));
+          const insertionIndex = siblingIndex < 0 ? destination.length : siblingIndex + Number(!nextSibling);
+          destination.splice(insertionIndex, 0, { ...movedTask, statusId: newStatusId, statusName: newStatusName });
+          const changedTasks = new Map(destination.map((task, index) => [task.id, { ...task, orderInStatus: index }]));
+          return current.map(task => changedTasks.get(task.id) ?? task);
         });
-        
-        // 1. ОПТИМИСТИЧНОЕ ОБНОВЛЕНИЕ - пересчитываем порядок всех задач
-        setOptimisticTasks(prevTasks => {
-          // Создаем копию массива задач
-          const updatedTasks = prevTasks.map(task => ({ ...task }));
-          
-          // Находим перетаскиваемую задачу
-          const draggedTaskIndex = updatedTasks.findIndex(t => t.id === taskId);
-          if (draggedTaskIndex === -1) return prevTasks;
-          
-          const movedTask = updatedTasks[draggedTaskIndex];
-          
-          // Если перемещение внутри одной колонки
-          if (oldStatusId === newStatusId) {
-            // Получаем все задачи этой колонки (корневые)
-            const columnTasks = updatedTasks
-              .filter(t => t.statusId === newStatusId && t.level === 0)
-              .sort((a, b) => (a.orderInStatus || 0) - (b.orderInStatus || 0));
-            
-            // Удаляем перетаскиваемую из старой позиции
-            const taskIndexInColumn = columnTasks.findIndex(t => t.id === taskId);
-            if (taskIndexInColumn !== -1) {
-              columnTasks.splice(taskIndexInColumn, 1);
-            }
-            
-            // Вставляем на новую позицию
-            columnTasks.splice(targetPosition, 0, movedTask);
-            
-            // Пересчитываем orderInStatus для всех задач в колонке
-            columnTasks.forEach((task, index) => {
-              const taskInArray = updatedTasks.find(t => t.id === task.id);
-              if (taskInArray) {
-                taskInArray.orderInStatus = index;
-              }
-            });
-          } else {
-            // Перемещение между колонками
-            
-            // 1. Обновляем задачи в старой колонке (сдвигаем вверх после удаления)
-            updatedTasks
-              .filter(t => t.statusId === oldStatusId && t.level === 0)
-              .sort((a, b) => (a.orderInStatus || 0) - (b.orderInStatus || 0))
-              .forEach((task, index) => {
-                if (task.id !== taskId) {
-                  task.orderInStatus = index;
-                }
-              });
-            
-            // 2. Обновляем задачи в новой колонке (сдвигаем вниз для вставки)
-            const newColumnTasks = updatedTasks
-              .filter(t => t.statusId === newStatusId && t.level === 0)
-              .sort((a, b) => (a.orderInStatus || 0) - (b.orderInStatus || 0));
-            
-            // Вставляем перетаскиваемую задачу
-            newColumnTasks.splice(targetPosition, 0, movedTask);
-            
-            // Пересчитываем orderInStatus
-            newColumnTasks.forEach((task, index) => {
-              const taskInArray = updatedTasks.find(t => t.id === task.id);
-              if (taskInArray) {
-                taskInArray.statusId = newStatusId;
-                taskInArray.statusName = newStatusName;
-                taskInArray.orderInStatus = index;
-              }
-            });
-          }
-          
-          return updatedTasks;
-        });
-        
-        // 3. Помечаем задачу как обновляющуюся
+
         setUpdatingTasks(prev => new Set(prev).add(taskId));
         
-        // 4. Отправляем запрос в БД в фоне
         startTransition(async () => {
-          console.log('📤 Calling updateTaskOrder:', { taskId, newStatusId, targetPosition });
-          
-          // Используем updateTaskOrder если статус или позиция изменились
-          const result = await updateTaskOrder(taskId, newStatusId, targetPosition);
-          
-          console.log('📥 updateTaskOrder result:', result);
+          const result = await updateTaskOrder(taskId, newStatusId, {
+            parentId: draggedParentId,
+            siblingId: nextSibling?.id ?? previousSibling?.id,
+            after: !nextSibling && Boolean(previousSibling),
+          });
           
           if (result?.success) {
             // Успешно обновлено - обновляем данные с сервера для синхронизации
@@ -584,14 +526,13 @@ export default function KanbanBoard({
             }, 300);
           } else if (result?.error) {
             console.error('Error updating task order:', result.error);
-            // В случае ошибки - откатываем изменения
-            setOptimisticTasks(prevTasks => 
-              prevTasks.map(task => 
-                task.id === taskId 
-                  ? { ...task, statusId: oldStatusId }
-                  : task
-              )
-            );
+            const previousOrder = new Map(visibleTargetTasks.filter(isSibling).map(task => [task.id, task.orderInStatus]));
+            setOptimisticTasks(current => current.map(task => {
+              if (task.id === taskId) {
+                return { ...task, statusId: oldStatusId, statusName: draggedTask.statusName, orderInStatus: draggedTask.orderInStatus };
+              }
+              return previousOrder.has(task.id) ? { ...task, orderInStatus: previousOrder.get(task.id) } : task;
+            }));
             // Убираем маркер обновления
             setUpdatingTasks(prev => {
               const newSet = new Set(prev);
@@ -657,6 +598,11 @@ export default function KanbanBoard({
             newTaskName={newTaskName}
             isSubmitting={isCreating}
             companyId={companyId}
+            addLabel={parentId ? 'Добавить подзадачу' : 'Добавить задачу'}
+            subtaskCounts={subtaskCounts}
+            onOpenSubtasks={onOpenSubtasks}
+            today={today}
+            isCompleted={completedStatuses.has(status.id)}
             columnRef={(el) => {
               if (el) {
                 columnRefs.current.set(status.id, el);
@@ -695,6 +641,8 @@ export default function KanbanBoard({
               draggedTask={null}
               selectedTaskId={undefined}
               isUpdating={false}
+              today={today}
+              isCompleted={completedStatuses.has(draggedTask.statusId)}
               onMouseDown={() => {}}
               onClick={() => {}}
             />

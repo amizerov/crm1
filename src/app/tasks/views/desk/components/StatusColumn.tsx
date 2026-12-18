@@ -2,6 +2,7 @@
 
 import { MouseEvent, useEffect, useRef, useState, useCallback } from 'react';
 import TaskCard from './TaskCard';
+import type { SubtaskCounts } from '../../components/SubtaskProgress';
 
 interface Task {
   id: number;
@@ -56,6 +57,11 @@ interface StatusColumnProps {
   onSetNewTaskName: (name: string) => void;
   onAddTask: (statusId: number) => void;
   onKeyDown: (e: React.KeyboardEvent, statusId: number) => void;
+  addLabel: string;
+  subtaskCounts?: ReadonlyMap<number, SubtaskCounts>;
+  onOpenSubtasks?: (taskId: number) => void;
+  today: number;
+  isCompleted: boolean;
 }
 
 export default function StatusColumn({
@@ -78,7 +84,12 @@ export default function StatusColumn({
   onSetAddingToStatus,
   onSetNewTaskName,
   onAddTask,
-  onKeyDown
+  onKeyDown,
+  addLabel,
+  subtaskCounts,
+  onOpenSubtasks,
+  today,
+  isCompleted
 }: StatusColumnProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollbar, setShowScrollbar] = useState(false);
@@ -219,8 +230,12 @@ export default function StatusColumn({
                     draggedTask={draggedTask}
                     selectedTaskId={selectedTaskId}
                     isUpdating={isUpdating}
+                    today={today}
+                    isCompleted={isCompleted}
                     onMouseDown={onMouseDown}
                     onClick={() => !isDragging && onTaskClick(task)}
+                    subtaskCounts={subtaskCounts?.get(task.id)}
+                    onOpenSubtasks={onOpenSubtasks ? () => onOpenSubtasks(task.id) : undefined}
                   />
                 </div>
               );
@@ -287,7 +302,7 @@ export default function StatusColumn({
                   transition-colors cursor-pointer
                 "
               >
-                {isSubmitting ? 'Создание...' : 'Добавить задачу'}
+                {isSubmitting ? 'Создание...' : addLabel}
               </button>
               <button
                 onClick={() => {
@@ -323,7 +338,7 @@ export default function StatusColumn({
             title={!companyId ? 'Выберите компанию для добавления задачи' : ''}
           >
             <span className="text-lg">+</span>
-            <span>Добавить задачу</span>
+            <span>{addLabel}</span>
           </button>
         )}
       </div>

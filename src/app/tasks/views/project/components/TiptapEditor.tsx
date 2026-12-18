@@ -35,6 +35,7 @@ interface TiptapEditorProps {
   isFullscreen?: boolean;
   showToolbar?: boolean;
   customHeight?: string;
+  minHeight?: string;
 }
 
 export default function TiptapEditor({ 
@@ -47,7 +48,8 @@ export default function TiptapEditor({
   onImageUploadEnd,
   isFullscreen = false,
   showToolbar = true,
-  customHeight
+  customHeight,
+  minHeight = '300px'
 }: TiptapEditorProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showMediaLibrary, setShowMediaLibrary] = useState(false);
@@ -566,7 +568,7 @@ export default function TiptapEditor({
           height: customHeight || (isFullscreen 
             ? (editable && showToolbar ? 'calc(100vh - 157px)' : 'calc(100vh - 100px)')
             : (editable && showToolbar ? 'calc(100vh - 382px)' : 'calc(100vh - 325px)')),
-          minHeight: '300px' 
+          minHeight
         }}
       >
         <EditorContent editor={editor} />

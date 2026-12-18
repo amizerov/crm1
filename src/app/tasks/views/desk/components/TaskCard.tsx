@@ -2,7 +2,10 @@
 
 import { MouseEvent } from 'react';
 import { getContrastTextColor } from '@/lib/colorContrast';
-import { getPriorityBadgeColor, formatDate } from './taskUtils';
+import { getPriorityBadgeColor } from './taskUtils';
+import { formatShortTaskDate } from '../../taskDates';
+import DeadlineDate from '../../components/DeadlineDate';
+import SubtaskProgress, { type SubtaskCounts } from '../../components/SubtaskProgress';
 
 interface Task {
   id: number;
@@ -37,6 +40,10 @@ interface TaskCardProps {
   isUpdating: boolean;
   onMouseDown: (e: MouseEvent, task: Task) => void;
   onClick: () => void;
+  subtaskCounts?: SubtaskCounts;
+  onOpenSubtasks?: () => void;
+  today: number;
+  isCompleted: boolean;
 }
 
 export default function TaskCard({
@@ -46,7 +53,11 @@ export default function TaskCard({
   selectedTaskId,
   isUpdating,
   onMouseDown,
-  onClick
+  onClick,
+  subtaskCounts,
+  onOpenSubtasks,
+  today,
+  isCompleted
 }: TaskCardProps) {
   // Определяем стиль карточки на основе типа задачи
   const getCardStyle = () => {
@@ -131,11 +142,30 @@ export default function TaskCard({
         )}
       </div>
 
-      {(task.dedline || task.hasChildren) && (
-      <div className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 ${task.typeColor ? '' : 'text-gray-500 dark:text-gray-400'}`}>
-        {task.dedline && <span>📅 {formatDate(task.dedline)}</span>}
-        {task.hasChildren && <span title="Есть подзадачи">📋 Подзадачи</span>}
-      </div>
+      {(task.startDate || task.dedline || onOpenSubtasks) && (
+        <div className={`mt-1 flex flex-nowrap items-center gap-1 text-[10px] leading-3 ${task.typeColor ? '' : 'text-gray-500 dark:text-gray-400'}`}>
+          {(task.startDate || task.dedline) && (
+            <div className="flex shrink-0 items-center gap-1 whitespace-nowrap tracking-tight tabular-nums">
+              {task.startDate && (
+                <span title="Начало работ">
+                  <span className="sr-only">Начало работ </span>
+                  <span className="font-semibold" aria-hidden="true">с </span>
+                  {formatShortTaskDate(task.startDate)}
+                </span>
+              )}
+              {task.dedline && (
+                <DeadlineDate date={task.dedline} today={today} isCompleted={isCompleted}>
+                  <span className="sr-only">Дедлайн </span>
+                  <span className="font-semibold" aria-hidden="true">до </span>
+                  {formatShortTaskDate(task.dedline)}
+                </DeadlineDate>
+              )}
+            </div>
+          )}
+          {onOpenSubtasks && (
+            <SubtaskProgress counts={subtaskCounts} onOpen={onOpenSubtasks} className="ml-auto" />
+          )}
+        </div>
       )}
     </div>
   );

@@ -21,6 +21,10 @@ import { filterTasksByEmployees } from '@/lib/taskFilters';
 import { notify } from '@/lib/notifications';
 import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
 import { useTaskPolling, type TaskSnapshot } from '../useTaskPolling';
+import type { SubtaskCounts } from './components/SubtaskProgress';
+import { getCalendarDay } from './taskDates';
+
+const completedStatusNames = new Set(['completed', 'done', 'готово', 'выполнено']);
 
 interface Task {
   id: number;
@@ -73,6 +77,17 @@ export default function TaskViewLayout({
   tasksStatsMap
 }: TaskViewLayoutProps) {
   const router = useRouter();
+  const [today, setToday] = useState(() => getCalendarDay(new Date()));
+
+  useEffect(() => {
+    const updateToday = () => setToday(getCalendarDay(new Date()));
+    const interval = window.setInterval(updateToday, 60_000);
+    document.addEventListener('visibilitychange', updateToday);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', updateToday);
+    };
+  }, []);
   // Общее состояние для всех видов
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -86,6 +101,7 @@ export default function TaskViewLayout({
 
   const [projects, setProjects] = useState<{ id: number; projectName: string }[]>([]);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [kanbanParentId, setKanbanParentId] = useState<number>();
   const [isPending, startTransition] = useTransition();
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
   
@@ -102,7 +118,7 @@ export default function TaskViewLayout({
   const hasHiddenColumns = visibleStatuses.length !== currentStatuses.length;
   const projectAvailable = !isInitialLoading && projects.some(project => project.id === selectedProjectId);
   const selectedCompany = userCompanies.find(company => company.id === selectedCompanyId);
-  const loadExpandedKanban = projectAvailable && currentView === 'desk' && showHiddenColumns && hasHiddenColumns;
+  const loadExpandedKanban = projectAvailable && hasHiddenColumns;
   const tasks = useMemo(() => allTasks.filter(task => task.projectId === selectedProjectId), [allTasks, selectedProjectId]);
 
   const applyTaskSnapshot = useCallback(({ tasks, expandedTasks }: TaskSnapshot) => {
@@ -135,7 +151,6 @@ export default function TaskViewLayout({
       })
       .catch(() => {
         if (!cancelled) {
-          setShowHiddenColumns(false);
           setExpandedKanban(null);
           notify('Не удалось загрузить задачи для скрытых колонок');
         }
@@ -147,14 +162,52 @@ export default function TaskViewLayout({
   const expandedTasks = loadExpandedKanban && expandedKanban?.companyId === selectedCompanyId
     ? expandedKanban.tasks
     : undefined;
+  const projectTasks = useMemo(() => expandedTasks
+    ? expandedTasks.filter(task => task.projectId === selectedProjectId)
+    : tasks, [expandedTasks, selectedProjectId, tasks]);
+  const taskPath = useMemo(() => {
+    const tasksById = new Map(projectTasks.map(task => [task.id, task]));
+    const path: Task[] = [];
+    const visited = new Set<number>();
+    let taskId = kanbanParentId;
+    while (taskId && !visited.has(taskId)) {
+      const task = tasksById.get(taskId);
+      if (!task) return [];
+      path.unshift(task);
+      visited.add(taskId);
+      taskId = task.parentId;
+    }
+    return taskId ? [] : path;
+  }, [projectTasks, kanbanParentId]);
+  const boardParentId = taskPath.at(-1)?.id;
+  const completedStatuses = useMemo(() => new Set(currentStatuses.filter(status =>
+      [status.status, status.statusEng].some(name => completedStatusNames.has(name?.trim().toLowerCase()))
+    ).map(status => status.id)), [currentStatuses]);
+  const subtaskCounts = useMemo(() => {
+    const counts = new Map<number, SubtaskCounts>();
+    for (const task of projectTasks) {
+      if (!task.parentId) continue;
+      const count = counts.get(task.parentId) ?? { completed: 0, total: 0 };
+      count.total++;
+      if (completedStatuses.has(task.statusId)) count.completed++;
+      counts.set(task.parentId, count);
+    }
+    return counts;
+  }, [completedStatuses, projectTasks]);
   const kanbanTasks = useMemo(() => {
-    const projectTasks = expandedTasks
-      ? expandedTasks.filter(task => task.projectId === selectedProjectId)
-      : tasks;
+    const boardTasks = showHiddenColumns || boardParentId ? projectTasks : tasks;
+    const scoped = boardParentId || !onlyMyTasks
+      ? boardTasks.filter(task => (task.parentId || undefined) === boardParentId)
+      : boardTasks;
     return onlyMyTasks
-      ? filterTasksByEmployees(projectTasks, currentEmployeeIds).map(task => ({ ...task, level: 0 }))
-      : projectTasks;
-  }, [expandedTasks, selectedProjectId, tasks, onlyMyTasks, currentEmployeeIds]);
+      ? filterTasksByEmployees(scoped, currentEmployeeIds)
+      : scoped;
+  }, [showHiddenColumns, boardParentId, projectTasks, tasks, onlyMyTasks, currentEmployeeIds]);
+
+  const openSubtaskBoard = (parentId?: number) => {
+    setKanbanParentId(parentId);
+    setSelectedTask(null);
+  };
 
   // Инициализация из localStorage (только один раз)
   useEffect(() => {
@@ -236,6 +289,7 @@ export default function TaskViewLayout({
   };
 
   const handleCompanyChange = async (companyId: number) => {
+    setKanbanParentId(undefined);
     setSelectedCompanyId(companyId);
     setSelectedProjectId(0);
     setProjects([]);
@@ -254,6 +308,7 @@ export default function TaskViewLayout({
   };
 
   const handleProjectChange = async (projectId: number) => {
+    setKanbanParentId(undefined);
     // Автоматически закрываем панель деталей задачи при смене проекта
     setSelectedTask(null);
     
@@ -330,6 +385,7 @@ export default function TaskViewLayout({
     localStorage.setItem('selectedProjectId', String(projectId));
     localStorage.setItem(`onlyMyTasks:${currentUserId}`, 'false');
     handleViewChange('desk');
+    setKanbanParentId(task.parentId || undefined);
     setSelectedTask(task);
   };
 
@@ -388,7 +444,44 @@ export default function TaskViewLayout({
       case 'list':
         return <TaskList {...commonProps} />;
       case 'desk':
-        return <KanbanBoard {...commonProps} tasks={kanbanTasks} statuses={expandedTasks ? currentStatuses : visibleStatuses} />;
+        return (
+          <>
+            {boardParentId && (
+              <nav aria-label="Путь к подзадачам" className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-gray-200 bg-white px-4 py-2 text-sm whitespace-nowrap dark:border-gray-700 dark:bg-gray-800">
+                <button
+                  type="button"
+                  className="shrink-0 cursor-pointer rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 font-medium text-slate-700 transition-colors hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  onClick={() => openSubtaskBoard()}
+                >
+                  Доска проекта
+                </button>
+                {taskPath.map(task => (
+                  <div key={task.id} className="flex items-center gap-2">
+                    <span aria-hidden="true" className="text-gray-400">›</span>
+                    {task.id === boardParentId ? (
+                      <span aria-current="page" className="font-medium text-gray-900 dark:text-gray-100">#{task.id} {task.taskName}</span>
+                    ) : (
+                      <button type="button" className="cursor-pointer text-blue-700 hover:underline dark:text-blue-300" onClick={() => openSubtaskBoard(task.id)}>
+                        #{task.id} {task.taskName}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </nav>
+            )}
+            <KanbanBoard
+              key={boardParentId ?? 'root'}
+              {...commonProps}
+              parentId={boardParentId}
+              tasks={kanbanTasks}
+              statuses={showHiddenColumns && expandedTasks ? currentStatuses : visibleStatuses}
+              subtaskCounts={subtaskCounts}
+              completedStatuses={completedStatuses}
+              today={today}
+              onOpenSubtasks={openSubtaskBoard}
+            />
+          </>
+        );
       case 'gantt':
         return <TaskGanttDiagram {...commonProps} />;
       case 'inbox':
@@ -402,7 +495,7 @@ export default function TaskViewLayout({
           </div>
         );
       default:
-        return <KanbanBoard {...commonProps} statuses={visibleStatuses} />;
+        return <KanbanBoard {...commonProps} statuses={visibleStatuses} completedStatuses={completedStatuses} today={today} />;
     }
   };
 
@@ -417,10 +510,9 @@ export default function TaskViewLayout({
         hasProject={projectAvailable}
         onViewChange={projectAvailable ? handleViewChange : undefined}
         showHiddenColumns={showHiddenColumns}
-        isLoadingHiddenColumns={loadExpandedKanban && !expandedTasks}
+        isLoadingHiddenColumns={showHiddenColumns && loadExpandedKanban && !expandedTasks}
         onToggleHiddenColumns={hasHiddenColumns && projectAvailable ? () => {
           setShowHiddenColumns(!showHiddenColumns);
-          if (showHiddenColumns) setExpandedKanban(null);
         } : undefined}
       />
 
@@ -458,6 +550,10 @@ export default function TaskViewLayout({
         <TaskDetails 
           task={selectedTask}
           currentUserId={currentUserId}
+          subtaskCounts={subtaskCounts.get(selectedTask.id)}
+          today={today}
+          completedStatuses={completedStatuses}
+          onOpenSubtasks={currentView === 'desk' ? () => openSubtaskBoard(selectedTask.id) : undefined}
           onClose={handleClosePanel}
           onTaskUpdated={handleRefreshTasks}
           onDescriptionSaved={handleDescriptionSaved}

@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { getContrastTextColor } from '@/lib/colorContrast';
 import TaskDescription from './TaskDescription';
+import SubtaskProgress, { type SubtaskCounts } from './SubtaskProgress';
+import DeadlineDate from './DeadlineDate';
 import TiptapEditor from '../project/components/TiptapEditor';
 
 interface Task {
@@ -74,6 +76,10 @@ interface TaskDetailsTabProps {
   priorities: Priority[];
   employees: Employee[];
   taskTypes: TaskType[];
+  subtaskCounts?: SubtaskCounts;
+  onOpenSubtasks?: () => void;
+  today: number;
+  isCompleted: boolean;
   onFormDataChange: (formData: any) => void;
   onDescriptionUpdate: (description: string) => void;
 }
@@ -86,6 +92,10 @@ export default function TaskDetailsTab({
   priorities,
   employees,
   taskTypes,
+  subtaskCounts,
+  onOpenSubtasks,
+  today,
+  isCompleted,
   onFormDataChange,
   onDescriptionUpdate
 }: TaskDetailsTabProps) {
@@ -182,7 +192,7 @@ export default function TaskDetailsTab({
   };
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex h-full min-h-0 flex-col">
       {/* ID задачи */}
       <div className="text-xs text-gray-500 dark:text-gray-400 flex-shrink-0">
         ID: #{task.id}
@@ -190,93 +200,96 @@ export default function TaskDetailsTab({
 
       {isEditing ? (
         <div className="flex flex-col flex-1 min-h-0">
-          {/* Название */}
-          <div className="mb-3 flex-shrink-0">
-            <input
-              type="text"
-              value={formData.taskName}
-              onChange={(e) => onFormDataChange({...formData, taskName: e.target.value})}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 font-semibold"
-              placeholder="Название задачи *"
-              required
-            />
-          </div>
-
-          {/* Список полей */}
-          <div className="space-y-2 text-sm flex-shrink-0">
-            {/* Приоритет */}
-            <div className="flex items-center gap-3">
-              <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Приоритет:</label>
-              <select
-                value={formData.priorityId}
-                onChange={(e) => onFormDataChange({...formData, priorityId: Number(e.target.value)})}
-                className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-              >
-                <option value="0">Не выбрано</option>
-                {priorities.map(priority => (
-                  <option key={priority.id} value={priority.id}>{priority.priority}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Тип задачи */}
-            <div className="flex items-center gap-3">
-              <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Тип задачи:</label>
-              <select
-                value={formData.typeId}
-                onChange={(e) => onFormDataChange({...formData, typeId: Number(e.target.value)})}
-                className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-              >
-                <option value="0">Не выбрано</option>
-                {taskTypes.map(taskType => (
-                  <option key={taskType.id} value={taskType.id}>
-                    {taskType.typeName}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Исполнитель */}
-            <div className="flex items-center gap-3">
-              <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Исполнитель:</label>
-              <select
-                value={formData.executorId}
-                onChange={(e) => onFormDataChange({...formData, executorId: Number(e.target.value)})}
-                className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-              >
-                <option value="0">Не назначен</option>
-                {Boolean(formData.executorId) && !employees.some(employee => employee.id === formData.executorId) && (
-                  <option value={formData.executorId} disabled>
-                    {formData.executorId === task.executorId ? task.executorName || 'Текущий исполнитель' : 'Исполнитель недоступен'}
-                  </option>
-                )}
-                {employees.map(employee => (
-                  <option key={employee.id} value={employee.id}>{employee.displayName || employee.Name}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Дата начала */}
-            <div className="flex items-center gap-3">
-              <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Начало:</label>
+          <div className="max-h-[65%] shrink-0 overflow-y-auto overscroll-contain">
+            {/* Название */}
+            <div className="mb-3 flex-shrink-0">
               <input
-                type="datetime-local"
-                value={formatDateForInput(formData.startDate)}
-                onChange={(e) => onFormDataChange({...formData, startDate: e.target.value})}
-                className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                type="text"
+                value={formData.taskName}
+                onChange={(e) => onFormDataChange({...formData, taskName: e.target.value})}
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 font-semibold"
+                placeholder="Название задачи *"
+                required
               />
             </div>
 
-            {/* Дедлайн */}
-            <div className="flex items-center gap-3">
-              <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Дедлайн:</label>
-              <input
-                type="datetime-local"
-                value={formatDateForInput(formData.dedline)}
-                onChange={(e) => onFormDataChange({...formData, dedline: e.target.value})}
-                className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
-              />
+            {/* Список полей */}
+            <div className="space-y-2 text-sm flex-shrink-0">
+              {/* Приоритет */}
+              <div className="flex items-center gap-3">
+                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Приоритет:</label>
+                <select
+                  value={formData.priorityId}
+                  onChange={(e) => onFormDataChange({...formData, priorityId: Number(e.target.value)})}
+                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                >
+                  <option value="0">Не выбрано</option>
+                  {priorities.map(priority => (
+                    <option key={priority.id} value={priority.id}>{priority.priority}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Тип задачи */}
+              <div className="flex items-center gap-3">
+                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Тип задачи:</label>
+                <select
+                  value={formData.typeId}
+                  onChange={(e) => onFormDataChange({...formData, typeId: Number(e.target.value)})}
+                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                >
+                  <option value="0">Не выбрано</option>
+                  {taskTypes.map(taskType => (
+                    <option key={taskType.id} value={taskType.id}>
+                      {taskType.typeName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Исполнитель */}
+              <div className="flex items-center gap-3">
+                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Исполнитель:</label>
+                <select
+                  value={formData.executorId}
+                  onChange={(e) => onFormDataChange({...formData, executorId: Number(e.target.value)})}
+                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                >
+                  <option value="0">Не назначен</option>
+                  {Boolean(formData.executorId) && !employees.some(employee => employee.id === formData.executorId) && (
+                    <option value={formData.executorId} disabled>
+                      {formData.executorId === task.executorId ? task.executorName || 'Текущий исполнитель' : 'Исполнитель недоступен'}
+                    </option>
+                  )}
+                  {employees.map(employee => (
+                    <option key={employee.id} value={employee.id}>{employee.displayName || employee.Name}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Дата начала */}
+              <div className="flex items-center gap-3">
+                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Начало:</label>
+                <input
+                  type="datetime-local"
+                  value={formatDateForInput(formData.startDate)}
+                  onChange={(e) => onFormDataChange({...formData, startDate: e.target.value})}
+                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                />
+              </div>
+
+              {/* Дедлайн */}
+              <div className="flex items-center gap-3">
+                <label className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Дедлайн:</label>
+                <input
+                  type="datetime-local"
+                  value={formatDateForInput(formData.dedline)}
+                  onChange={(e) => onFormDataChange({...formData, dedline: e.target.value})}
+                  className="flex-1 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-gray-700 text-slate-900 dark:text-slate-100 text-sm"
+                />
+              </div>
             </div>
+
           </div>
 
           {/* Описание на всю ширину */}
@@ -307,80 +320,99 @@ export default function TaskDetailsTab({
                 taskId={task.id}
                 showToolbar={false}
                 customHeight="100%"
+                minHeight="0"
               />
             </div>
           </div>
         </div>
       ) : (
         <div className="flex flex-col flex-1 min-h-0">
-          {/* Название */}
-          <div className="mb-4 flex-shrink-0">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {task.taskName}
-            </h3>
-          </div>
-
-          {/* Список свойств */}
-          <div className="space-y-2 text-sm flex-shrink-0">
-            {/* Приоритет */}
-            <div className="flex items-center gap-3">
-              <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Приоритет:</span>
-              <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-medium ${task.priorityName ? getPriorityColor(task.priorityName) : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}`}>
-                {task.priorityName || 'Не указан'}
-              </span>
+          <div className="@container max-h-[65%] shrink-0 overflow-y-auto overscroll-contain">
+            {/* Название */}
+            <div className="mb-4 flex-shrink-0">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                {task.taskName}
+              </h3>
             </div>
 
-            {/* Тип задачи */}
-            <div className="flex items-center gap-3">
-              <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Тип задачи:</span>
-              {task.typeName ? (
-                <span 
-                  className="inline-block px-2.5 py-0.5 rounded text-xs font-medium"
-                  style={{
-                    backgroundColor: task.typeColor || '#6B7280',
-                    color: getContrastTextColor(task.typeColor || '#6B7280'),
-                  }}
-                >
-                  {task.typeName}
-                </span>
-              ) : (
-                <span className="text-slate-500 dark:text-slate-400">Не указан</span>
+            <div className="grid items-start gap-x-5 gap-y-3 @min-[27rem]:grid-cols-[minmax(0,1fr)_auto]">
+              {/* Список свойств */}
+              <div className="min-w-0 space-y-2 wrap-anywhere text-sm">
+                {/* Приоритет */}
+                <div className="flex items-center gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Приоритет:</span>
+                  <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-medium ${task.priorityName ? getPriorityColor(task.priorityName) : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}`}>
+                    {task.priorityName || 'Не указан'}
+                  </span>
+                </div>
+
+                {/* Тип задачи */}
+                <div className="flex items-center gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Тип задачи:</span>
+                  {task.typeName ? (
+                    <span
+                      className="inline-block px-2.5 py-0.5 rounded text-xs font-medium"
+                      style={{
+                        backgroundColor: task.typeColor || '#6B7280',
+                        color: getContrastTextColor(task.typeColor || '#6B7280'),
+                      }}
+                    >
+                      {task.typeName}
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 dark:text-slate-400">Не указан</span>
+                  )}
+                </div>
+
+                {/* Исполнитель */}
+                <div className="flex items-center gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Исполнитель:</span>
+                  <span className="text-slate-700 dark:text-slate-300">
+                    {task.executorName || 'Не назначен'}
+                  </span>
+                </div>
+
+                {/* Дата начала работ */}
+                <div className="flex items-center gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Начало работ:</span>
+                  <span className="text-slate-700 dark:text-slate-300">
+                    {task.startDate ? formatDate(task.startDate) : 'Не указано'}
+                  </span>
+                </div>
+
+                {/* Дедлайн */}
+                <div className="flex items-center gap-3">
+                  <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Дедлайн:</span>
+                  <span className="text-slate-700 dark:text-slate-300">
+                    {task.dedline ? (
+                      <DeadlineDate date={task.dedline} today={today} isCompleted={isCompleted}>
+                        {formatDate(task.dedline)}
+                      </DeadlineDate>
+                    ) : 'Не указан'}
+                  </span>
+                </div>
+
+                {/* Родительская задача */}
+                {task.parentId && (
+                  <div className="flex items-center gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Родитель:</span>
+                    <span className="text-slate-700 dark:text-slate-300">
+                      #{task.parentId}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {(onOpenSubtasks || subtaskCounts) && (
+                <SubtaskProgress
+                  counts={subtaskCounts}
+                  size="large"
+                  onOpen={onOpenSubtasks}
+                  className="justify-self-start"
+                />
               )}
             </div>
 
-            {/* Исполнитель */}
-            <div className="flex items-center gap-3">
-              <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Исполнитель:</span>
-              <span className="text-slate-700 dark:text-slate-300">
-                {task.executorName || 'Не назначен'}
-              </span>
-            </div>
-
-            {/* Дата начала работ */}
-            <div className="flex items-center gap-3">
-              <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Начало работ:</span>
-              <span className="text-slate-700 dark:text-slate-300">
-                {task.startDate ? formatDate(task.startDate) : 'Не указано'}
-              </span>
-            </div>
-
-            {/* Дедлайн */}
-            <div className="flex items-center gap-3">
-              <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Дедлайн:</span>
-              <span className="text-slate-700 dark:text-slate-300">
-                {task.dedline ? formatDate(task.dedline) : 'Не указан'}
-              </span>
-            </div>
-
-            {/* Родительская задача */}
-            {task.parentId && (
-              <div className="flex items-center gap-3">
-                <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Родитель:</span>
-                <span className="text-slate-700 dark:text-slate-300">
-                  #{task.parentId}
-                </span>
-              </div>
-            )}
           </div>
 
           {/* Описание/Цель задачи на всю ширину */}
