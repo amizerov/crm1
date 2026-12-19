@@ -5,7 +5,7 @@ import "./globals.css";
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { ThemeProvider } from '@/providers/ThemeProvider';
-import ThemeToggle from '@/components/ThemeToggle';
+import SiteShell from '@/components/SiteShell';
 import NotificationViewport from '@/components/NotificationViewport';
 import ConfirmationProvider from '@/components/ConfirmationProvider';
 
@@ -44,12 +44,9 @@ export default function RootLayout({
         </Script>
         <ThemeProvider>
           <ConfirmationProvider>
-            <Header />
-            <ThemeToggle />
-            <main className="flex-1 w-[80%] mx-auto px-4 py-5 min-h-0 has-[>[data-dashboard]]:grid has-[>[data-dashboard]]:min-h-min">
+            <SiteShell header={<Header />} footer={<Footer />}>
               {children}
-            </main>
-            <Footer />
+            </SiteShell>
           </ConfirmationProvider>
         </ThemeProvider>
         <NotificationViewport />
