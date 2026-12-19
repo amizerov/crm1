@@ -1,13 +1,13 @@
+import { getProjectPermissions } from '@/lib/projectPermissions';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { redirect } from 'next/navigation';
-import { getProjectById, getCompanies } from '../../actions/actions';
+import { getProjectById } from '../../actions/actions';
 import { getProjectStatuses } from '../../actions/statusActions';
 import { getProjectTaskTypes } from '../../actions/taskTypeActions';
 import { getTemplates } from '@/app/templates/actions/getTemplates';
 import ButtonBack from '@/components/ButtonBack';
 import ProjectEditTabs from './ProjectEditTabs';
 import { getProjectAccessEmployees } from './actions';
-import { getCompanies as getOwnedCompanies } from '@/app/employees/actions/actions';
 
 interface EditProjectPageProps {
   params: Promise<{ id: string }>;
@@ -31,14 +31,14 @@ export default async function EditProjectPage({ params }: EditProjectPageProps) 
     redirect('/projects');
   }
 
-  const [companies, statuses, templates, ownedCompanies, taskTypes] = await Promise.all([
-    getCompanies(),
+  const permissions = await getProjectPermissions(projectId);
+  if (!permissions.canManage) redirect('/projects');
+  const [statuses, templates, taskTypes] = await Promise.all([
     getProjectStatuses(projectId),
     getTemplates(),
-    getOwnedCompanies(),
     getProjectTaskTypes(projectId)
   ]);
-  const canManageAccess = ownedCompanies.some(company => company.id === project.companyId);
+  const canManageAccess = permissions.canManage;
   const accessEmployees = canManageAccess ? await getProjectAccessEmployees(projectId) : [];
 
   return (
@@ -57,12 +57,14 @@ export default async function EditProjectPage({ params }: EditProjectPageProps) 
 
       <ProjectEditTabs
         project={project}
-        companies={companies}
+        companies={[{id:project.companyId,companyName:project.companyName || String(project.companyId)}]}
         statuses={statuses}
         taskTypes={taskTypes}
         templates={templates}
         accessEmployees={accessEmployees}
         canManageAccess={canManageAccess}
+        isOwner={permissions.isOwner}
+        ownerName={permissions.ownerName}
       />
     </div>
   );

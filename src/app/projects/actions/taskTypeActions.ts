@@ -1,4 +1,5 @@
 'use server';
+import { projectMutationQuery, requireProjectPermission } from '@/lib/projectPermissions';
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
@@ -46,9 +47,9 @@ export async function createTaskType(data: {
   typeOrder: number;
   typeColor?: string;
 }): Promise<{ success: boolean; taskTypeId?: number; error?: string }> {
-  await requireApprovedUser();
+  await requireProjectPermission(data.projectId, 'manage');
   try {
-    const result = await query(
+    const result = await projectMutationQuery(data.projectId,
       `INSERT INTO TaskTypes (projectId, typeName, typeOrder, typeColor)
        OUTPUT INSERTED.id
        VALUES (@projectId, @typeName, @typeOrder, @typeColor)`,
@@ -81,11 +82,14 @@ export async function updateTaskType(data: {
   typeColor?: string;
 }): Promise<{ success: boolean; error?: string }> {
   await requireApprovedUser();
+  const [type] = await query('SELECT projectId FROM TaskTypes WHERE id=@id', {id:data.id});
+  if (!type) throw new Error('Task type not found');
+  await requireProjectPermission(type.projectId, 'manage');
   try {
-    await query(
+    await projectMutationQuery(type.projectId,
       `UPDATE TaskTypes
        SET typeName = @typeName, typeColor = @typeColor
-       WHERE id = @id`,
+       WHERE id = @id AND projectId=@permissionProjectId`,
       {
         id: data.id,
         typeName: data.typeName,
@@ -115,6 +119,9 @@ export async function updateTaskType(data: {
 
 export async function deleteTaskType(id: number): Promise<{ success: boolean; error?: string }> {
   await requireApprovedUser();
+  const [type] = await query('SELECT projectId FROM TaskTypes WHERE id=@id', {id:id});
+  if (!type) throw new Error('Task type not found');
+  await requireProjectPermission(type.projectId, 'manage');
   try {
     // Получаем projectId перед удалением
     const projectResult = await query(
@@ -122,7 +129,7 @@ export async function deleteTaskType(id: number): Promise<{ success: boolean; er
       { id }
     );
     
-    await query(`DELETE FROM TaskTypes WHERE id = @id`, { id });
+    await projectMutationQuery(type.projectId, `DELETE FROM TaskTypes WHERE id = @id AND projectId=@permissionProjectId`, { id });
     
     if (projectResult.length > 0) {
       revalidatePath(`/projects/edit/${projectResult[0].projectId}`);
@@ -140,14 +147,21 @@ export async function deleteTaskType(id: number): Promise<{ success: boolean; er
 
 export async function reorderTaskTypes(updates: { id: number; typeOrder: number }[]): Promise<{ success: boolean; error?: string }> {
   await requireApprovedUser();
+  for (const update of updates) {
+    const [type] = await query('SELECT projectId FROM TaskTypes WHERE id=@id', {id:update.id});
+    if (!type) throw new Error('Task type not found');
+    await requireProjectPermission(type.projectId, 'manage');
+  }
   try {
     let projectId: number | null = null;
     
     for (const update of updates) {
-      await query(
+      const [type] = await query('SELECT projectId FROM TaskTypes WHERE id=@id', {id:update.id});
+      if (!type) throw new Error('Task type not found');
+      await projectMutationQuery(type.projectId,
         `UPDATE TaskTypes
          SET typeOrder = @typeOrder
-         WHERE id = @id`,
+         WHERE id = @id AND projectId=@permissionProjectId`,
         {
           id: update.id,
           typeOrder: update.typeOrder

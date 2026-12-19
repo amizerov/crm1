@@ -80,6 +80,7 @@ export default function ProjectsPage() {
       isPending={isPending}
       addButtonText="+ Добавить проект"
       addButtonHref="/projects/add"
+      canAdd={companies.some(c => c.isOwner && (!selectedCompanyId || c.id === selectedCompanyId))}
       footer={
         <>
           <StatCard label="Всего проектов" value={projects.length} />

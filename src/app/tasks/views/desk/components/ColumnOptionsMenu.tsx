@@ -82,7 +82,7 @@ function OptionsMenu({ label, children, onDismiss }: {
   );
 }
 
-export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, locked, onToggleLock, onAddColumn }: {
+export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, locked, onToggleLock, onAddColumn, canManage }: {
   showHidden: boolean;
   hasHidden: boolean;
   onToggle: () => void;
@@ -90,26 +90,27 @@ export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, l
   locked: boolean;
   onToggleLock: () => void;
   onAddColumn: (name: string) => Promise<boolean>;
+  canManage: boolean;
 }) {
   const [name, setName] = useState<string>();
   const [isAdding, startAdding] = useTransition();
 
   return (
     <OptionsMenu label="Настройки доски" onDismiss={() => setName(undefined)}>
-      {close => name === undefined || locked ? (
+      {close => name === undefined || locked || !canManage ? (
         <>
-          <button type="button" className={optionStyle} disabled={locked || isAdding}
+          {canManage && <button type="button" className={optionStyle} disabled={locked || isAdding}
             title={locked ? 'Сначала разблокируйте колонки' : undefined} onClick={() => setName('')}>
             Добавить колонку
-          </button>
+          </button>}
           <button type="button" className={optionStyle} aria-pressed={showHidden} disabled={!hasHidden && !showHidden}
             onClick={() => { onToggle(); close(); }}>
             {showHidden ? '✓ ' : ''}Показать скрытые колонки
             {isLoading && <span className="block text-xs text-slate-500">Загрузка…</span>}
           </button>
-          <button type="button" className={optionStyle} onClick={() => { onToggleLock(); close(); }}>
+          {canManage && <button type="button" className={optionStyle} onClick={() => { onToggleLock(); close(); }}>
             {locked ? 'Разблокировать колонки' : 'Заблокировать колонки'}
-          </button>
+          </button>}
         </>
       ) : (
         <form className="space-y-2 p-2" onSubmit={event => {

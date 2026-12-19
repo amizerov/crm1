@@ -1,160 +1,93 @@
 'use server';
-import { requireApprovedUser } from '@/lib/requireApprovedUser';
-
-import { redirect } from 'next/navigation';
 import { query } from '@/db/connect';
-import { getCurrentUser } from '@/app/(auth)/actions/login';
-
+import { requireApprovedUser } from '@/lib/requireApprovedUser';
+import { projectPermissionCondition, requireProjectPermission } from '@/lib/projectPermissions';
+import { revalidatePath } from 'next/cache';
 export interface ProjectAccessEmployee {
-  id: number;
-  name: string;
-  displayName: string;
-  hasAccess: boolean;
+    id: number;
+    name: string;
+    displayName: string;
+    hasAccess: boolean;
+    projectRole: 'member' | 'admin';
+    isOwner: boolean;
 }
-
-function getRows(result: any) {
-  return result?.recordset || result || [];
-}
-
-export async function deleteProject(id: number): Promise<{ success: boolean; error?: string }> {
-  await requireApprovedUser();
-  try {
-    const currentUser = await getCurrentUser();
-    
-    if (!currentUser) {
-      return { success: false, error: 'Пользователь не авторизован' };
+export async function deleteProject(id: number): Promise<{
+    success: boolean;
+    error?: string;
+}> {
+    const userId = await requireApprovedUser();
+    try {
+        await query(`SET XACT_ABORT ON; BEGIN TRY BEGIN TRANSACTION;
+   IF NOT EXISTS(SELECT 1 FROM Project p WITH(UPDLOCK,HOLDLOCK) WHERE p.id=@id AND ${projectPermissionCondition('delete')})
+    THROW 50001,N'Удалять проект может только владелец компании',1;
+   IF EXISTS(SELECT 1 FROM Task WITH(UPDLOCK,HOLDLOCK) WHERE projectId=@id)
+    THROW 50002,N'Нельзя удалить проект с задачами',1;
+   DELETE FROM Project_Employee WHERE projectId=@id;
+   DELETE FROM StatusTask WHERE projectId=@id;
+   DELETE FROM TaskTypes WHERE projectId=@id;
+   DELETE FROM Project WHERE id=@id;
+   COMMIT; END TRY BEGIN CATCH IF XACT_STATE()<>0 ROLLBACK; THROW; END CATCH;`, { id, userId });
+        revalidatePath('/projects');
+        return { success: true };
     }
-
-    // Проверяем, есть ли задачи в этом проекте
-    const tasksResult = await query(`
-      SELECT COUNT(*) as taskCount
-      FROM Task
-      WHERE projectId = @projectId
-    `, {
-      projectId: id
-    });
-
-    const taskCount = (tasksResult as any)[0]?.taskCount || 0;
-
-    if (taskCount > 0) {
-      return { 
-        success: false, 
-        error: `Невозможно удалить проект. В проекте есть задачи (${taskCount} шт.). Сначала удалите все задачи проекта.` 
-      };
+    catch {
+        return { success: false, error: 'Не удалось удалить проект: проверьте права и связанные данные' };
     }
-
-    // Удаляем проект только если пользователь его создал
-    await query(`
-      delete StatusTask where projectId = @id;
-      
-      DELETE FROM Project
-      WHERE id = @id
-        AND userId = @userId
-    `, {
-      id,
-      userId: currentUser.id
-    });
-
-    return { success: true };
-
-  } catch (error) {
-    console.error('Ошибка при удалении проекта:', error);
-    return { success: false, error: 'Ошибка при удалении проекта' };
-  }
 }
-
 export async function getProjectAccessEmployees(projectId: number): Promise<ProjectAccessEmployee[]> {
-  await requireApprovedUser();
-  try {
-    const currentUser = await getCurrentUser();
-
-    if (!currentUser) {
-      return [];
-    }
-
-    const result = await query(`
-      SELECT
-        e.id,
-        e.Name as name,
-        CASE
-          WHEN e.userId IS NOT NULL THEN e.Name + ' (' + COALESCE(u.nicName, u.fullName, u.login, 'Пользователь') + ')'
-          ELSE e.Name
-        END as displayName,
-        CASE WHEN pe.id IS NULL THEN CAST(0 AS bit) ELSE CAST(1 AS bit) END as hasAccess
-      FROM Project p
-      JOIN Company c ON c.id = p.companyId AND c.ownerId = @userId
-      INNER JOIN Employee e ON e.companyId = p.companyId
-      LEFT JOIN [Users] u ON e.userId = u.id
-      LEFT JOIN Project_Employee pe ON pe.projectId = p.id AND pe.employeeId = e.id
-      WHERE p.id = @projectId AND ISNULL(u.IsDeleted, 0) = 0
-      ORDER BY e.Name
-    `, {
-      projectId,
-      userId: currentUser.id,
-    });
-
-    return getRows(result).map((employee: any) => ({
-      id: employee.id,
-      name: employee.name,
-      displayName: employee.displayName || employee.name,
-      hasAccess: Boolean(employee.hasAccess),
-    }));
-  } catch (error) {
-    console.error('Ошибка при получении доступов проекта:', error);
-    return [];
-  }
+    await requireProjectPermission(projectId, 'members');
+    const rows = await query(`SELECT e.id,e.Name AS name,e.Name AS displayName,
+  CAST(CASE WHEN pe.id IS NULL THEN 0 ELSE 1 END AS bit) AS hasAccess,
+  COALESCE(pe.projectRole,'member') AS projectRole,
+  CAST(CASE WHEN e.userId=c.ownerId THEN 1 ELSE 0 END AS bit) AS isOwner
+  FROM Project p JOIN Company c ON c.id=p.companyId JOIN Employee e ON e.companyId=p.companyId
+  LEFT JOIN Users u ON u.id=e.userId
+  LEFT JOIN Project_Employee pe ON pe.projectId=p.id AND pe.employeeId=e.id
+  WHERE p.id=@projectId AND ISNULL(u.IsDeleted,0)=0 ORDER BY e.Name`, { projectId });
+    return rows.map(r => ({ ...r, hasAccess: Boolean(r.hasAccess), isOwner: Boolean(r.isOwner) }));
 }
-
-export async function updateProjectAccess(
-  projectId: number,
-  employeeIds: number[]
-): Promise<{ success: boolean; error?: string }> {
-  await requireApprovedUser();
-  try {
-    const currentUser = await getCurrentUser();
-
-    if (!currentUser) {
-      return { success: false, error: 'Пользователь не авторизован' };
+export async function updateProjectAccess(projectId: number, members: {
+    employeeId: number;
+    projectRole: 'member' | 'admin';
+}[]): Promise<{
+    success: boolean;
+    error?: string;
+}> {
+    const userId = await requireApprovedUser();
+    if (!Array.isArray(members) || members.some(m => !Number.isInteger(m.employeeId) || m.employeeId < 1 || !['member', 'admin'].includes(m.projectRole)) || new Set(members.map(m => m.employeeId)).size !== members.length)
+        return { success: false, error: 'Некорректный состав участников' };
+    try {
+        await query(`SET XACT_ABORT ON; BEGIN TRY BEGIN TRANSACTION;
+ DECLARE @companyId int,@ownerId int;
+ SELECT @companyId=p.companyId FROM Project p WITH(UPDLOCK,HOLDLOCK) WHERE p.id=@projectId;
+ SELECT @ownerId=ownerId FROM Company WITH(HOLDLOCK) WHERE id=@companyId;
+ IF NOT EXISTS(SELECT 1 FROM Project p WHERE p.id=@projectId AND ${projectPermissionCondition('members')})
+  THROW 50001,N'Недостаточно прав',1;
+ DECLARE @members TABLE(employeeId int PRIMARY KEY,projectRole varchar(20));
+ INSERT INTO @members SELECT employeeId,projectRole FROM OPENJSON(@membersJson) WITH(employeeId int,projectRole varchar(20));
+ IF EXISTS(SELECT 1 FROM @members m LEFT JOIN Employee e ON e.id=m.employeeId LEFT JOIN Users u ON u.id=e.userId
+  WHERE e.id IS NULL OR e.companyId<>@companyId OR e.companyId IS NULL OR ISNULL(u.IsDeleted,0)=1)
+  THROW 50002,N'Выберите сотрудников компании проекта',1;
+ -- Lock all memberships before checking or changing roles.
+ DECLARE @count int; SELECT @count=COUNT(*) FROM Project_Employee WITH(UPDLOCK,HOLDLOCK) WHERE projectId=@projectId;
+ IF @ownerId<>@userId AND (
+  EXISTS(SELECT 1 FROM Project_Employee pe WHERE pe.projectId=@projectId AND pe.projectRole='admin'
+   AND NOT EXISTS(SELECT 1 FROM Employee e JOIN Users u ON u.id=e.userId WHERE e.id=pe.employeeId AND u.IsDeleted=1)
+   AND NOT EXISTS(SELECT 1 FROM @members m WHERE m.employeeId=pe.employeeId AND m.projectRole='admin'))
+  OR EXISTS(SELECT 1 FROM @members m WHERE m.projectRole='admin' AND NOT EXISTS(
+   SELECT 1 FROM Project_Employee pe WHERE pe.projectId=@projectId AND pe.employeeId=m.employeeId AND pe.projectRole='admin')))
+  THROW 50003,N'Менять администраторов может только владелец',1;
+ DELETE pe FROM Project_Employee pe JOIN Employee e ON e.id=pe.employeeId LEFT JOIN Users u ON u.id=e.userId
+  WHERE pe.projectId=@projectId AND ISNULL(u.IsDeleted,0)=0 AND NOT EXISTS(SELECT 1 FROM @members m WHERE m.employeeId=pe.employeeId);
+ UPDATE pe SET projectRole=m.projectRole FROM Project_Employee pe JOIN @members m ON m.employeeId=pe.employeeId WHERE pe.projectId=@projectId;
+ INSERT INTO Project_Employee(projectId,employeeId,projectRole,dtc)
+ SELECT @projectId,m.employeeId,m.projectRole,GETDATE() FROM @members m WHERE NOT EXISTS(
+  SELECT 1 FROM Project_Employee pe WHERE pe.projectId=@projectId AND pe.employeeId=m.employeeId);
+ COMMIT; END TRY BEGIN CATCH IF XACT_STATE()<>0 ROLLBACK; THROW; END CATCH;`, { projectId, userId, membersJson: JSON.stringify(members) });
+        revalidatePath(`/projects/edit/${projectId}`);
+        return { success: true };
     }
-
-    const [result] = await query(`
-      SET XACT_ABORT ON;
-      BEGIN TRY
-        BEGIN TRANSACTION;
-        DECLARE @companyId INT;
-        SELECT @companyId = p.companyId
-        FROM Project p WITH (UPDLOCK, HOLDLOCK)
-        JOIN Company c WITH (HOLDLOCK) ON c.id = p.companyId AND c.ownerId = @userId
-        WHERE p.id = @projectId;
-
-        IF @companyId IS NOT NULL
-        BEGIN
-          DELETE pe FROM Project_Employee pe
-          WHERE pe.projectId = @projectId AND NOT EXISTS (
-            SELECT 1 FROM Employee e JOIN dbo.[Users] u ON u.id = e.userId
-            WHERE e.id = pe.employeeId AND u.IsDeleted = 1
-          );
-          INSERT INTO Project_Employee (projectId, employeeId, dtc)
-          SELECT @projectId, e.id, GETDATE()
-          FROM Employee e LEFT JOIN dbo.[Users] u ON u.id = e.userId
-          WHERE e.companyId = @companyId AND ISNULL(u.IsDeleted, 0) = 0
-            AND EXISTS (SELECT 1 FROM OPENJSON(@employeeIds) ids WHERE TRY_CONVERT(INT, ids.value) = e.id);
-        END;
-
-        COMMIT TRANSACTION;
-        SELECT CAST(CASE WHEN @companyId IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS success;
-      END TRY
-      BEGIN CATCH
-        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
-        THROW;
-      END CATCH;
-    `, { projectId, userId: currentUser.id, employeeIds: JSON.stringify(employeeIds) });
-
-    return result?.success
-      ? { success: true }
-      : { success: false, error: 'Управлять доступом к проекту может только владелец компании' };
-  } catch (error) {
-    console.error('Ошибка при обновлении доступов проекта:', error);
-    return { success: false, error: 'Не удалось обновить доступы проекта' };
-  }
+    catch {
+        return { success: false, error: 'Не удалось сохранить участников. Проверьте права, состав сотрудников и роли администраторов' };
+    }
 }

@@ -1,4 +1,5 @@
 'use server';
+import { projectMutationQuery, projectPermissionCondition, requireProjectPermission } from '@/lib/projectPermissions';
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
@@ -37,6 +38,7 @@ export async function getProjectsByCompany(companyId?: number) {
     const result = await query(`
       SELECT 
         p.id,
+        CASE WHEN ${projectPermissionCondition('manage')} THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS canManage,
         p.projectName,
         p.description,
         p.companyId,
@@ -76,7 +78,7 @@ export async function getUserCompanies() {
     }
 
     const result = await query(`
-      SELECT DISTINCT c.id, c.companyName
+      SELECT DISTINCT c.id, c.companyName, CAST(CASE WHEN c.ownerId=@userId THEN 1 ELSE 0 END AS bit) AS isOwner
       FROM Company c
       WHERE c.id IN (
         -- Компании, где пользователь является сотрудником
@@ -167,36 +169,27 @@ export async function addProject(formData: FormData) {
     }
 
     // Получаем следующий ID
-    const maxIdResult = await query(`SELECT ISNULL(MAX(id), 0) + 1 as nextId FROM Project`);
-    const maxIdData = (maxIdResult as any).recordset || maxIdResult;
-    const nextId = maxIdData[0].nextId;
-
-    await query(`
-      INSERT INTO Project (id, projectName, description, companyId, userId, dtc)
-      VALUES (@id, @projectName, @description, @companyId, @userId, GETDATE())
-    `, {
-      id: nextId,
-      projectName,
-      description: description || null,
-      companyId: parseInt(companyId),
-      userId: currentUser.id
+    await query(`SET XACT_ABORT ON; BEGIN TRY BEGIN TRANSACTION;
+      IF NOT EXISTS(SELECT 1 FROM Company WITH(UPDLOCK,HOLDLOCK) WHERE id=@companyId AND ownerId=@userId)
+        THROW 50001,N'Only company owner can create projects',1;
+      DECLARE @nextId int;
+      SELECT @nextId=ISNULL(MAX(id),0)+1 FROM Project WITH(UPDLOCK,HOLDLOCK);
+      INSERT INTO Project(id,projectName,description,companyId,userId,dtc)
+      VALUES(@nextId,@projectName,@description,@companyId,@userId,GETDATE());
+      IF @templateId IS NOT NULL
+        INSERT INTO StatusTask(projectId,stepOrder,status,statusEng,description)
+        SELECT @nextId,stepOrder,stepName,REPLACE(stepName,' ','_'),description FROM Process WHERE templateId=@templateId;
+      ELSE
+        INSERT INTO StatusTask(projectId,stepOrder,status,statusEng,description)
+        SELECT @nextId,stepOrder,status,statusEng,description FROM StatusTask WHERE projectId IS NULL;
+      COMMIT; END TRY BEGIN CATCH IF XACT_STATE()<>0 ROLLBACK; THROW; END CATCH;`, {
+      projectName, description: description || null, companyId: parseInt(companyId), userId: currentUser.id, templateId
     });
 
-    // Создаём статусы для проекта
-    if (templateId) {
-      // Из шаблона
-      const { createProjectStatusesFromTemplate } = await import('./statusActions');
-      await createProjectStatusesFromTemplate(nextId, templateId);
-    } else {
-      // По умолчанию
-      const { createProjectStatusesFromDefault } = await import('./statusActions');
-      await createProjectStatusesFromDefault(nextId);
-    }
-
-    redirect('/projects');
+    return {success:true};
   } catch (error) {
     console.error('Ошибка при добавлении проекта:', error);
-    throw error;
+    return {success:false,error:'Не удалось создать проект. Проверьте права и данные'};
   }
 }
 
@@ -219,36 +212,15 @@ export async function updateProject(formData: FormData) {
       throw new Error('Необходимо заполнить обязательные поля');
     }
 
-    await query(`
-      UPDATE Project
-      SET 
-        projectName = @projectName,
-        description = @description,
-        companyId = @companyId,
-        dtu = GETDATE()
-      WHERE id = @id
-        AND companyId IN (
-          SELECT DISTINCT companyId 
-          FROM Employee 
-          WHERE userId = @userId
-          
-          UNION
-          
-          SELECT id 
-          FROM Company 
-          WHERE ownerId = @userId
-        )
-    `, {
-      id: parseInt(id),
-      projectName,
-      description: description || null,
-      companyId: parseInt(companyId),
-      userId: currentUser.id
-    });
+    await requireProjectPermission(parseInt(id), 'manage');
+    const [project] = await query('SELECT companyId FROM Project WHERE id=@id', {id:parseInt(id)});
+    if (!project || project.companyId !== parseInt(companyId)) throw new Error('Changing project company is forbidden');
+    await projectMutationQuery(parseInt(id), `UPDATE Project SET projectName=@projectName,description=@description,dtu=GETDATE()
+      WHERE id=@id AND companyId=@companyId`, {id:parseInt(id),companyId:project.companyId,projectName,description:description||null});
 
-    redirect('/projects');
+    return {success:true};
   } catch (error) {
     console.error('Ошибка при обновлении проекта:', error);
-    throw error;
+    return {success:false,error:'Не удалось сохранить проект. Проверьте права и данные'};
   }
 }

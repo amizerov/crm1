@@ -1,10 +1,12 @@
 'use client';
+import { notify } from '@/lib/notifications';
+import { useRouter } from 'next/navigation';
 
 import { updateProject } from '../../actions/actions';
 import type { Project } from '../../actions/actions';
 import FormContainer from '@/components/FormContainer';
 import FormFieldStandard from '@/components/FormFieldStandard';
-import { StandardInput, StandardSelect, StandardTextarea } from '@/components/StandardInputs';
+import { StandardInput, StandardTextarea } from '@/components/StandardInputs';
 import ButtonDelete from '@/components/ButtonDelete';
 import ButtonCancel from '@/components/ButtonCancel';
 import ButtonSave from '@/components/ButtonSave';
@@ -12,22 +14,32 @@ import { deleteProject } from './actions';
 
 interface ProjectFormProps {
   project: Project;
+  isOwner: boolean;
   companies: { id: number; companyName: string }[];
 }
 
-export default function ProjectForm({ project, companies }: ProjectFormProps) {
+export default function ProjectForm({ project, companies, isOwner }: ProjectFormProps) {
+  const router = useRouter();
+  const submitProject = async (formData: FormData) => {
+    try {
+      const result = await updateProject(formData);
+      if (!result.success) { notify(result.error || 'Ошибка сохранения проекта'); return; }
+      notify('Проект сохранён', 'success');
+      router.push('/projects'); router.refresh();
+    } catch { notify('Не удалось сохранить проект'); }
+  };
   return (
     <FormContainer
-      action={updateProject}
+      action={submitProject}
       useGrid={true}
       buttons={
         <>
-          <ButtonDelete
+          {isOwner && <ButtonDelete
             confirmTitle="Удалить проект?"
             confirmMessage="Вы уверены, что хотите удалить этот проект? Это действие нельзя отменить."
             deleteAction={deleteProject.bind(null, project.id)}
             redirectTo="/projects"
-          />
+          />}
           <div className="flex-1" />
           <ButtonCancel />
           <ButtonSave />
@@ -48,19 +60,8 @@ export default function ProjectForm({ project, companies }: ProjectFormProps) {
       </FormFieldStandard>
 
       <FormFieldStandard label="Компания" required>
-        <StandardSelect
-          id="companyId"
-          name="companyId"
-          required
-          defaultValue={project.companyId}
-        >
-          <option value="">Выберите компанию</option>
-          {companies.map((company) => (
-            <option key={company.id} value={company.id}>
-              {company.companyName}
-            </option>
-          ))}
-        </StandardSelect>
+        <input type="hidden" name="companyId" value={project.companyId} />
+        <p>{project.companyName || companies.find(c => c.id === project.companyId)?.companyName || project.companyId}</p>
       </FormFieldStandard>
 
       <FormFieldStandard label="Описание" className="col-span-full">

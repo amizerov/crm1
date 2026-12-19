@@ -1,5 +1,6 @@
 'use client';
 
+import { getProjectCapabilities } from '@/app/projects/actions/permissions';
 import { useState, useEffect, useMemo, useCallback, useRef, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { getTasks, getAllTasks } from '../actions/getTasks';
@@ -193,9 +194,18 @@ export default function TaskViewLayout({
   const expandedTasks = loadExpandedKanban && expandedKanban?.companyId === selectedCompanyId
     ? expandedKanban.tasks
     : undefined;
+  const [projectManagement, setProjectManagement] = useState<{id:number;allowed:boolean}>();
+  useEffect(() => {
+    let active = true;
+    if (selectedProjectId > 0) getProjectCapabilities(selectedProjectId)
+      .then(p => { if (active) setProjectManagement({id:selectedProjectId,allowed:p.canManage}); })
+      .catch(() => { if (active) setProjectManagement(undefined); });
+    return () => { active = false; };
+  }, [selectedProjectId]);
+  const canManageProject = projectManagement?.id === selectedProjectId && projectManagement.allowed;
   const kanbanColumns = useKanbanColumns(currentUserId, selectedProjectId, currentStatuses, Boolean(expandedTasks));
   const addColumn = async (name: string) => {
-    if (!projectAvailable || kanbanColumns.locked) return false;
+    if (!projectAvailable || !canManageProject || kanbanColumns.locked) return false;
 
     try {
       const result = await createProjectStatus({ projectId: selectedProjectId, status: name });
@@ -218,7 +228,7 @@ export default function TaskViewLayout({
     }
   };
   const boardOptions = (
-    <BoardOptionsMenu key={selectedProjectId} showHidden={kanbanColumns.showHidden} hasHidden={kanbanColumns.hasHidden}
+    <BoardOptionsMenu canManage={Boolean(canManageProject)} key={selectedProjectId} showHidden={kanbanColumns.showHidden} hasHidden={kanbanColumns.hasHidden}
       onToggle={kanbanColumns.toggleShowHidden}
       locked={kanbanColumns.locked}
       onToggleLock={kanbanColumns.toggleLock}
@@ -548,7 +558,7 @@ export default function TaskViewLayout({
               tasks={kanbanTasks}
               statuses={kanbanColumns.columns}
               boardOptions={boardOptions}
-              renderColumnOptions={kanbanColumns.locked ? undefined : (id, index) => {
+              renderColumnOptions={!canManageProject || kanbanColumns.locked ? undefined : (id, index) => {
                 const column = kanbanColumns.columns[index];
                 return (
                   <ColumnOptionsMenu

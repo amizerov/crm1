@@ -9,6 +9,7 @@ interface ListPageLayoutProps {
   isPending?: boolean;
   addButtonText: string;
   addButtonHref: string;
+  canAdd?: boolean;
   children: React.ReactNode;
   footer?: React.ReactNode;
 }
@@ -21,6 +22,7 @@ export default function ListPageLayout({
   isPending = false,
   addButtonText,
   addButtonHref,
+  canAdd = true,
   children,
   footer
 }: ListPageLayoutProps) {
@@ -43,11 +45,11 @@ export default function ListPageLayout({
         </div>
         
         <div className="flex items-center gap-4 flex-wrap">
-          <Link href={addButtonHref}>
+          {canAdd && <Link href={addButtonHref}>
             <button className="px-6 py-3 bg-green-600 hover:bg-green-700 text-white border-none rounded cursor-pointer transition-colors">
               {addButtonText}
             </button>
-          </Link>
+          </Link>}
         </div>
       </div>
 

@@ -1,4 +1,6 @@
 'use client';
+import { notify } from '@/lib/notifications';
+import { useRouter } from 'next/navigation';
 
 import { useEffect, useState } from 'react';
 import { addProject } from '../actions/actions';
@@ -25,6 +27,15 @@ interface AddProjectFormProps {
 }
 
 export default function AddProjectForm({ companies, templates, defaultCompanyId }: AddProjectFormProps) {
+  const router = useRouter();
+  const submitProject = async (formData: FormData) => {
+    try {
+      const result = await addProject(formData);
+      if (!result.success) { notify(result.error || 'Ошибка сохранения проекта'); return; }
+      notify('Проект сохранён', 'success');
+      router.push('/projects'); router.refresh();
+    } catch { notify('Не удалось сохранить проект'); }
+  };
   const [selectedCompanyId, setSelectedCompanyId] = useState<number>(defaultCompanyId || 0);
 
   // Восстанавливаем выбранную компанию из localStorage при монтировании компонента
@@ -41,7 +52,7 @@ export default function AddProjectForm({ companies, templates, defaultCompanyId 
 
   return (
     <FormContainer 
-      action={addProject}
+      action={submitProject}
       useGrid={true}
       buttons={
         <>

@@ -1,4 +1,5 @@
 'use server';
+import { projectMutationQuery, requireProjectPermission } from '@/lib/projectPermissions';
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
@@ -55,7 +56,7 @@ export async function getProjectStatuses(projectId: number): Promise<StatusTask[
 
 // Создать статусы для проекта из шаблона
 export async function createProjectStatusesFromTemplate(projectId: number, templateId: number) {
-  await requireApprovedUser();
+  await requireProjectPermission(projectId, 'manage');
   try {
     // Получаем процессы из шаблона
     const processes = await query(
@@ -68,7 +69,7 @@ export async function createProjectStatusesFromTemplate(projectId: number, templ
 
     // Создаём статусы для проекта
     for (const process of processes) {
-      await query(
+      await projectMutationQuery(projectId,
         `INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description)
          VALUES (@projectId, @stepOrder, @status, @statusEng, @description)`,
         {
@@ -91,10 +92,10 @@ export async function createProjectStatusesFromTemplate(projectId: number, templ
 
 // Создать статусы для проекта из статусов по умолчанию
 export async function createProjectStatusesFromDefault(projectId: number) {
-  await requireApprovedUser();
+  await requireProjectPermission(projectId, 'manage');
   try {
     // Копируем статусы по умолчанию
-    await query(
+    await projectMutationQuery(projectId,
       `INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description)
        SELECT @projectId, stepOrder, status, statusEng, description
        FROM StatusTask
@@ -118,7 +119,7 @@ export async function createProjectStatus(input: {
   stepOrder?: number;
   description?: string;
 }) {
-  const userId = await requireApprovedUser();
+  const userId = await requireProjectPermission(input.projectId, 'manage');
   try {
     const { projectId, status, stepOrder, description } = input;
 
@@ -131,7 +132,7 @@ export async function createProjectStatus(input: {
       return { success: false, error: 'Укажите проект и название колонки не длиннее 150 символов' };
     }
 
-    const [result, ...otherStatuses] = await query(
+    const [result, ...otherStatuses] = await projectMutationQuery(projectId,
       taskMutationTransaction(`
         DECLARE @createdStatusId INT, @result NVARCHAR(20);
         IF NOT EXISTS (SELECT 1 FROM Project p WITH (UPDLOCK, HOLDLOCK)
@@ -199,7 +200,7 @@ export async function updateProjectStatus(input: {
   description?: string;
   projectId: number;
 }) {
-  await requireApprovedUser();
+  await requireProjectPermission(input.projectId, 'manage');
   try {
     const { id, status, stepOrder, description, projectId } = input;
 
@@ -207,7 +208,7 @@ export async function updateProjectStatus(input: {
       return { success: false, error: 'Название статуса обязательно' };
     }
 
-    await query(
+    await projectMutationQuery(projectId,
       `UPDATE StatusTask
        SET status = @status, 
            statusEng = @statusEng,
@@ -234,7 +235,7 @@ export async function updateProjectStatus(input: {
 
 // Удалить статус проекта
 export async function deleteProjectStatus(id: number, projectId: number) {
-  await requireApprovedUser();
+  await requireProjectPermission(projectId, 'manage');
   try {
     // Проверяем, используется ли этот статус в задачах
     const tasksWithStatus = await query(
@@ -249,8 +250,10 @@ export async function deleteProjectStatus(id: number, projectId: number) {
       };
     }
 
-    await query(
-      `DELETE FROM StatusTask WHERE id = @id AND projectId = @projectId`,
+    await projectMutationQuery(projectId,
+      `IF EXISTS(SELECT 1 FROM Task WITH(UPDLOCK,HOLDLOCK) WHERE statusId=@id)
+         THROW 50002,N'Status contains tasks',1;
+       DELETE FROM StatusTask WHERE id = @id AND projectId = @projectId`,
       { id, projectId }
     );
 
@@ -264,10 +267,10 @@ export async function deleteProjectStatus(id: number, projectId: number) {
 
 // Изменить порядок статусов проекта
 export async function reorderProjectStatuses(projectId: number, statusIds: number[]) {
-  await requireApprovedUser();
+  await requireProjectPermission(projectId, 'manage');
   try {
     for (let i = 0; i < statusIds.length; i++) {
-      await query(
+      await projectMutationQuery(projectId,
         `UPDATE StatusTask 
          SET stepOrder = @stepOrder
          WHERE id = @statusId AND projectId = @projectId`,

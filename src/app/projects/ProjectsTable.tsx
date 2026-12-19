@@ -5,6 +5,7 @@ import TableBase, { Column } from '@/components/TableBase';
 
 export type Project = {
   id: number;
+  canManage?: boolean;
   projectName: string;
   description?: string;
   companyId: number;
@@ -67,7 +68,12 @@ export default function ProjectsTable({ projects, isPending = false }: ProjectsT
   ];
 
   const handleRowClick = (project: Project) => {
-    router.push(`/projects/edit/${project.id}`);
+    if (project.canManage) router.push(`/projects/edit/${project.id}`);
+    else {
+      localStorage.setItem('selectedCompanyId', String(project.companyId));
+      localStorage.setItem('selectedProjectId', String(project.id));
+      router.push('/tasks');
+    }
   };
 
   return (

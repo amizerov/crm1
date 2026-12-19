@@ -20,13 +20,15 @@ interface ProjectEditTabsProps {
   templates: { id: number; templName: string }[];
   accessEmployees: ProjectAccessEmployee[];
   canManageAccess: boolean;
+  isOwner: boolean;
+  ownerName?: string;
 }
 
 const tabs: { id: ProjectEditTab; label: string }[] = [
   { id: 'main', label: 'Основное' },
   { id: 'statuses', label: 'Статусы' },
   { id: 'taskTypes', label: 'Типы задач' },
-  { id: 'access', label: 'Доступы' },
+  { id: 'access', label: 'Участники' },
 ];
 
 export default function ProjectEditTabs({
@@ -37,6 +39,8 @@ export default function ProjectEditTabs({
   templates,
   accessEmployees,
   canManageAccess,
+  isOwner,
+  ownerName,
 }: ProjectEditTabsProps) {
   const [activeTab, setActiveTab] = useState<ProjectEditTab>('main');
 
@@ -60,7 +64,7 @@ export default function ProjectEditTabs({
       </div>
 
       {activeTab === 'main' && (
-        <ProjectForm project={project} companies={companies} />
+        <ProjectForm project={project} companies={companies} isOwner={isOwner} />
       )}
 
       {activeTab === 'statuses' && (
@@ -82,6 +86,8 @@ export default function ProjectEditTabs({
         <ProjectAccessEditor
           projectId={project.id}
           employees={accessEmployees}
+          isOwner={isOwner}
+          ownerName={ownerName}
         />
       )}
     </div>
