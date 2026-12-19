@@ -606,6 +606,7 @@ export default function KanbanBoard({
           <StatusColumn
             key={status.id}
             status={status}
+            isEntryColumn={index === 0}
             optionsMenu={renderColumnOptions?.(status.id, index)}
             tasks={statusTasks}
             isPending={isPending}

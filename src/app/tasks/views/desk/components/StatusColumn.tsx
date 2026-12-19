@@ -41,6 +41,7 @@ interface InsertPosition {
 
 interface StatusColumnProps {
   status: Status;
+  isEntryColumn: boolean;
   optionsMenu?: ReactNode;
   tasks: Task[];
   isPending: boolean;
@@ -71,6 +72,7 @@ interface StatusColumnProps {
 
 export default function StatusColumn({
   status,
+  isEntryColumn,
   optionsMenu,
   tasks,
   isPending,
@@ -337,15 +339,16 @@ export default function StatusColumn({
           <button
             onClick={() => onSetAddingToStatus(status.id)}
             disabled={!companyId || isSubmitting}
-            className="
+            className={`
               w-full px-3 py-2 
               text-sm text-gray-700 dark:text-gray-300
               hover:bg-gray-200 dark:hover:bg-gray-600
               disabled:opacity-50 disabled:cursor-not-allowed
               rounded
-              transition-colors
+              transition-[opacity,background-color] duration-200
               flex items-center gap-2 cursor-pointer
-            "
+              ${isEntryColumn ? 'opacity-100' : 'opacity-10 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-10'}
+            `}
             title={!companyId ? 'Выберите компанию для добавления задачи' : ''}
           >
             <span className="text-lg">+</span>
