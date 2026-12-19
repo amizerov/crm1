@@ -1,5 +1,7 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import AuthModal from './AuthModal';
 const videoScenes = ['Поддержка', 'Закупки', 'Разработка'];
 const videoSources = ['/landing/scenario-support.mp4', '/landing/scenario-purchases.mp4', '/landing/scenario-development.mp4'];
 const videoGanttStart = 20;
@@ -70,8 +72,8 @@ export default function LandingPage() {
             video.pause();
         }
     }
-    return <div className="crm-landing">
-    <header className="wrap"><div className="brand"><a className="logo" href="#"><i><svg width="23" height="23" viewBox="0 0 26 26"><path d="M4 6v14M13 6v8M22 6v11" stroke="white" strokeWidth="5" strokeLinecap="round"></path></svg></i>CRM1</a><a className="nivc" href="https://rcc.msu.ru/"><img src="/landing/rcc-0.png" alt=""/>НИВЦ<br />МГУ</a></div><nav><a href="#tools">Канбан и Scrum</a><a href="#features">Возможности</a></nav><div className="row"><a href="/login">Войти</a><a className="btn" href="/register">Регистрация</a></div></header>
+    return <><div className="crm-landing">
+    <header className="wrap"><div className="brand"><a className="logo" href="#"><i><svg width="23" height="23" viewBox="0 0 26 26"><path d="M4 6v14M13 6v8M22 6v11" stroke="white" strokeWidth="5" strokeLinecap="round"></path></svg></i>CRM1</a><a className="nivc" href="https://rcc.msu.ru/"><img src="/landing/rcc-0.png" alt=""/>НИВЦ<br />МГУ</a></div><nav><a href="#tools">Канбан и Scrum</a><a href="#features">Возможности</a></nav><div className="row"><Link href="/?auth=login" scroll={false}>Войти</Link><Link className="btn" href="/?auth=register" scroll={false}>Регистрация</Link></div></header>
     <main><section className="hero" aria-label="Презентация CRM1"><div className="wrap video-wrap">
         <div className="video-controls" role="group" aria-label="Управление презентацией">
             {videoScenes.map((name, index) => <button key={name} type="button" aria-pressed={videoScene === index} aria-controls="landing-video" onClick={() => selectVideoScene(index)}>{name}</button>)}
@@ -87,11 +89,11 @@ export default function LandingPage() {
     <details><summary>Scrum для работы спринтами</summary><p>Выберите цель спринта, например запуск оплаты на сайте. Перенесите нужные задачи из бэклога в спринт. На встрече пройдите по доске и обсудите, что мешает выпуску.</p></details>
     <details><summary>А что такое Agile?</summary><p>Это подход к работе небольшими шагами. Покажите заказчику первую версию, соберите обратную связь и скорректируйте план. Начать можно с одной задачи и трёх колонок.</p></details></div></section>
     <section className="wrap tools" id="features"><div><h3>Сроки и зависимости</h3><p>На диаграмме Ганта видно, какие работы можно вести параллельно и что задерживает запуск.</p></div><div><h3>Задачи и чек-листы</h3><p>Разделите заказ на этапы, назначьте ответственных и следите за прогрессом в основной карточке.</p></div><div><h3>Обсуждения и файлы</h3><p>Храните макет рядом с правками. Когда придёт время печати, команда найдёт согласованный файл в задаче.</p></div></section>
-    <section className="end"><h2>Соберите команду в CRM1</h2><p>Начните с одного заказа. Добавьте коллег, распределите задачи и договоритесь о сроках.</p><a className="btn" href="/register">Зарегистрироваться</a></section></main><footer className="wrap"><a href="https://rcc.msu.ru/"><img src="/landing/rcc-0.png" alt="НИВЦ"/><div><b>© 2026 НИВЦ МГУ</b><span>Научно-исследовательский вычислительный центр<br />МГУ имени М.В. Ломоносова</span></div></a><a href="/login">Войти</a></footer>
+    <section className="end"><h2>Соберите команду в CRM1</h2><p>Начните с одного заказа. Добавьте коллег, распределите задачи и договоритесь о сроках.</p><Link className="btn" href="/?auth=register" scroll={false}>Зарегистрироваться</Link></section></main><footer className="wrap"><a href="https://rcc.msu.ru/"><img src="/landing/rcc-0.png" alt="НИВЦ"/><div><b>© 2026 НИВЦ МГУ</b><span>Научно-исследовательский вычислительный центр<br />МГУ имени М.В. Ломоносова</span></div></a><Link href="/?auth=login" scroll={false}>Войти</Link></footer>
 
     {showBackToTop && <button type="button" className="back-to-top" onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })} aria-label="Наверх страницы">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 12 6-6 6 6M12 6v14" /></svg>
         Наверх
     </button>}
-    </div>;
+    </div><Suspense fallback={null}><AuthModal /></Suspense></>;
 }

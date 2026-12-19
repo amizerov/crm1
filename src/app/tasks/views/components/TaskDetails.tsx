@@ -346,40 +346,22 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   };
   
   const handleDelete = async () => {
+    if (isSaving) return;
     setShowDeleteModal(false);
-    
-    // 1. Оптимистично удаляем задачу из UI
-    if (onTaskDeleted) {
-      onTaskDeleted(task.id);
-    }
-    
-    // 2. Закрываем панель
-    onClose();
-    
-    // 3. Отправляем запрос на сервер в фоне
     setIsSaving(true);
     startTransition(async () => {
       try {
         const result = await deleteTaskFromKanban(task.id);
         
         if (result.success) {
-          // Успешно удалено - НЕ обновляем с сервера, т.к. оптимистичное удаление уже сработало
-          // Обновление произойдет при следующем обновлении списка задач (создание, перемещение и т.д.)
+          onTaskDeleted?.(task.id);
+          onClose();
         } else {
-          console.error('Error deleting task:', result.error);
-          alert(result.error || 'Ошибка при удалении');
-          // При ошибке обновляем данные с сервера (откат)
-          if (onTaskUpdated) {
-            await onTaskUpdated();
-          }
+          notify(result.error || 'Ошибка при удалении');
         }
       } catch (error) {
         console.error('Error deleting task:', error);
-        alert('Ошибка при удалении задачи');
-        // При ошибке обновляем данные с сервера (откат)
-        if (onTaskUpdated) {
-          await onTaskUpdated();
-        }
+        notify('Ошибка при удалении задачи');
       } finally {
         setIsSaving(false);
       }

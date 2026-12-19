@@ -8,9 +8,13 @@ export const metadata: Metadata = {
   description: 'Канбан, Scrum и диаграмма Ганта. Распределяйте задачи, обсуждайте работу и храните файлы команды в CRM1.',
 };
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams?: Promise<{ auth?: string; returnTo?: string }> }) {
   const currentUser = await getCurrentUser();
-  if (currentUser) redirect('/tasks/views');
+  if (currentUser) {
+    const { auth, returnTo } = await searchParams || {};
+    if (auth === 'login' && returnTo?.startsWith('/') && !returnTo.startsWith('//')) redirect(returnTo);
+    redirect('/tasks/views');
+  }
 
   return <LandingPage />;
 }

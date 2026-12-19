@@ -46,6 +46,8 @@ export function deleteTaskWithDependencies(task: string) {
     IF EXISTS (SELECT 1 FROM dbo.Task t WITH (UPDLOCK, HOLDLOCK)
       WHERE t.id = ${task} AND ${taskAccessCondition('@actorId')})
     BEGIN
+      IF EXISTS (SELECT 1 FROM dbo.Task WITH (UPDLOCK, HOLDLOCK) WHERE parentId = ${task})
+        THROW 51022, N'Нельзя удалить задачу с подзадачами. Сначала удалите или переместите подзадачи.', 1;
       IF OBJECT_ID(N'dbo.TaskDependency', N'U') IS NOT NULL
         DELETE FROM dbo.TaskDependency WHERE predecessorId = ${task} OR successorId = ${task};
       DELETE FROM dbo.Task WHERE id = ${task};
@@ -53,6 +55,10 @@ export function deleteTaskWithDependencies(task: string) {
     END;
     SELECT @deletedCount AS deletedCount;
   `);
+}
+
+export function taskDeletionError(error: unknown) {
+  if (error instanceof Error && 'number' in error && error.number === 51022) return error.message;
 }
 
 export function dependencyError(error: unknown) {
