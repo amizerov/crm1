@@ -5,9 +5,9 @@ const vm=require('node:vm');
 const ts=require('typescript');
 function load(path,mocks){
  const source=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
- const module={exports:{}};
- vm.runInNewContext(source,{module,exports:module.exports,require:id=>{if(id in mocks)return mocks[id];throw Error('Unexpected import '+id)},console:{error(){}}});
- return module.exports;
+ const loadedModule={exports:{}};
+ vm.runInNewContext(source,{module:loadedModule,exports:loadedModule.exports,require:id=>{if(id in mocks)return mocks[id];if(id==='./projectPermissionSql')return load('src/lib/projectPermissionSql.ts',{});throw Error('Unexpected import '+id)},console:{error(){}}});
+ return loadedModule.exports;
 }
 const capabilities=['view','manage','members','roles','delete'];
 for(const actor of ['owner','admin','member','partner','creator','outsider']){
@@ -20,7 +20,7 @@ for(const actor of ['owner','admin','member','partner','creator','outsider']){
     '@/db/connect':{query:async(sql,params)=>{
      calls++;
      assert.equal(params.projectId,42);assert.equal(params.userId,17);
-     assert.match(sql,/c.ownerId=@userId/);
+     assert.match(sql,/c.ownerId = @userId/);
      assert.doesNotMatch(sql,/User_Company|p.userId/);
      if(['roles','delete'].includes(capability))assert.doesNotMatch(sql,/pe.projectRole|Employee/);
      else if(capability!=='view')assert.match(sql,/pe.projectRole='admin'/);

@@ -239,8 +239,9 @@ export async function deleteProjectStatus(id: number, projectId: number) {
   try {
     // Проверяем, используется ли этот статус в задачах
     const tasksWithStatus = await query(
-      `SELECT COUNT(*) as count FROM Task WHERE statusId = @id`,
-      { id }
+      `SELECT COUNT(*) as count FROM Task t JOIN StatusTask s ON s.id=t.statusId
+       WHERE s.id = @id AND s.projectId = @projectId`,
+      { id, projectId }
     ) as { count: number }[];
 
     if (tasksWithStatus[0]?.count > 0) {

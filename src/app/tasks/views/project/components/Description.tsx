@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { getProjectCapabilities } from '@/app/projects/actions/permissions';
 import { updateProjectDescription } from '../actions/setDescription';
 import TiptapEditor from './TiptapEditor';
 
@@ -22,6 +23,16 @@ export default function Description({ projectId, initialDescription = '', onDesc
     setDescription(initialDescription);
     setCurrentContent(initialDescription);
   }, [initialDescription]);
+
+  const [capability, setCapability] = useState<{ projectId: number; canManage: boolean }>();
+  const canEdit = capability?.projectId === projectId && capability.canManage;
+  useEffect(() => {
+    let active = true;
+    getProjectCapabilities(projectId)
+      .then(result => { if (active) setCapability({projectId, canManage: result.canManage}); })
+      .catch(() => { if (active) setCapability(undefined); });
+    return () => { active = false; };
+  }, [projectId]);
 
   // Обработка ESC для выхода из полноэкранного режима
   useEffect(() => {
@@ -98,7 +109,7 @@ export default function Description({ projectId, initialDescription = '', onDesc
             )}
           </button>
 
-          {!isEditing ? (
+          {canEdit && (!isEditing ? (
             <button
               onClick={handleEdit}
               className="px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-900 dark:text-gray-100 rounded transition-colors text-sm flex items-center gap-2 cursor-pointer"
@@ -137,7 +148,7 @@ export default function Description({ projectId, initialDescription = '', onDesc
                 Отмена
               </button>
             </>
-          )}
+          ))}
         </div>
       </div>
 
@@ -146,7 +157,7 @@ export default function Description({ projectId, initialDescription = '', onDesc
         <TiptapEditor
           content={isEditing ? currentContent : description}
           onChange={handleContentChange}
-          editable={isEditing}
+          editable={Boolean(canEdit && isEditing)}
           projectId={projectId}
           onImageUploadStart={() => setIsUploadingImage(true)}
           onImageUploadEnd={() => setIsUploadingImage(false)}

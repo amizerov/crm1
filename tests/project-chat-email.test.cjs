@@ -8,7 +8,7 @@ function load(file, dependencies = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2017 },
   }).outputText;
   const exports = {};
-  new Function('require', 'exports', code)(name => dependencies[name] || require(name), exports);
+  new Function('require', 'exports', code)(name => dependencies[name] || (name === '@/lib/projectPermissionSql' ? load('src/lib/projectPermissionSql.ts') : require(name)), exports);
   return exports;
 }
 

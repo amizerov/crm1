@@ -1,4 +1,4 @@
-import { projectPermissionCondition } from '@/lib/projectPermissions';
+import { projectPermissionCondition } from '@/lib/projectPermissionSql';
 
 // Queries using this condition alias the project as p.
 export function projectAccessCondition(userId: '@userId' | 'u.id') {

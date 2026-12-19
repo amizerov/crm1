@@ -48,7 +48,8 @@ export async function getAdminUserAccess(userId: number): Promise<{ access: Acce
 }
 
 export async function setAdminUserMembership(userId: number, kind: 'company' | 'project', id: number, allowed: boolean) {
-  if ((await getCurrentUser())?.id !== 1) return { error: 'Доступ разрешён только администратору' };
+  const actor = await getCurrentUser();
+  if (actor?.id !== 1) return { error: 'Доступ разрешён только администратору' };
   if (!validId(userId) || !validId(id) || !['company', 'project'].includes(kind) || typeof allowed !== 'boolean') {
     return { error: 'Некорректные данные доступа' };
   }
@@ -65,6 +66,20 @@ export async function setAdminUserMembership(userId: number, kind: 'company' | '
         IF @kind = 'company' SET @companyId = @id;
         ELSE SELECT @companyId = companyId FROM dbo.Project WITH (HOLDLOCK) WHERE id = @id;
         SELECT @ownerId = ownerId FROM dbo.Company WITH (HOLDLOCK) WHERE id = @companyId;
+
+        -- Serialize with project role writers before checking all affected admin links.
+        DECLARE @projectLock INT, @membershipLock INT;
+        SELECT @projectLock=p.id FROM dbo.Project p WITH(UPDLOCK,HOLDLOCK)
+          WHERE p.companyId=@companyId AND (@kind='company' OR p.id=@id);
+        SELECT @membershipLock=pe.id FROM dbo.Project_Employee pe WITH(UPDLOCK,HOLDLOCK)
+          JOIN dbo.Project p ON p.id=pe.projectId
+          WHERE p.companyId=@companyId AND (@kind='company' OR p.id=@id);
+        IF @allowed=0 AND @ownerId<>@actorId AND EXISTS (
+          SELECT 1 FROM dbo.Project_Employee pe JOIN dbo.Project p ON p.id=pe.projectId
+          JOIN dbo.Employee e WITH(HOLDLOCK) ON e.id=pe.employeeId
+          WHERE p.companyId=@companyId AND e.companyId=@companyId AND e.userId=@userId
+            AND pe.projectRole='admin' AND (@kind='company' OR p.id=@id)
+        ) THROW 50003,N'Only company owner can remove project administrators',1;
 
         IF @userName IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Company WITH (HOLDLOCK) WHERE id = @companyId)
           SET @status = 'missing';
@@ -120,7 +135,7 @@ export async function setAdminUserMembership(userId: number, kind: 'company' | '
       BEGIN CATCH
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
         THROW;
-      END CATCH;`, { userId, kind, id, allowed });
+      END CATCH;`, { userId, kind, id, allowed, actorId: actor.id });
     if (result?.status === 'owner') return { error: 'Владелец получает доступ ко всем проектам компании' };
     if (result?.status === 'company') return { error: 'Сначала откройте доступ к компании' };
     if (result?.status !== 'saved') return { error: 'Пользователь, компания или проект недоступны' };

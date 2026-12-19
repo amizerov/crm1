@@ -54,7 +54,7 @@ export async function updateProjectAccess(projectId: number, members: {
     error?: string;
 }> {
     const userId = await requireApprovedUser();
-    if (!Array.isArray(members) || members.some(m => !Number.isInteger(m.employeeId) || m.employeeId < 1 || !['member', 'admin'].includes(m.projectRole)) || new Set(members.map(m => m.employeeId)).size !== members.length)
+    if (!Number.isInteger(projectId) || projectId < 1 || projectId > 2147483647 || !Array.isArray(members) || members.some(m => !m || typeof m !== 'object' || !Number.isInteger(m.employeeId) || m.employeeId < 1 || m.employeeId > 2147483647 || !['member', 'admin'].includes(m.projectRole)) || new Set(members.map(m => m.employeeId)).size !== members.length)
         return { success: false, error: 'Некорректный состав участников' };
     try {
         await query(`SET XACT_ABORT ON; BEGIN TRY BEGIN TRANSACTION;

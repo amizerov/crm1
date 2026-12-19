@@ -8,9 +8,9 @@ SELECT COUNT(*) AS invalidMemberships FROM Project_Employee pe LEFT JOIN Project
 SELECT COUNT(*) AS creatorsOutsideCompany FROM Project p WHERE NOT EXISTS(SELECT 1 FROM Company c WHERE c.id=p.companyId AND c.ownerId=p.userId) AND NOT EXISTS(SELECT 1 FROM Employee e WHERE e.companyId=p.companyId AND e.userId=p.userId);`);
 console.log(JSON.stringify(r.recordsets));
 const fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
-const module={exports:{}};
-vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/projectPermissions.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module,exports:module.exports,require:()=>({})});
-const condition=module.exports.projectPermissionCondition;
+const loadedModule={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/projectPermissionSql.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:loadedModule,exports:loadedModule.exports,require:()=>({})});
+const condition=loadedModule.exports.projectPermissionCondition;
 const cases=['view','manage','members','roles','delete'].map(permission=>`SELECT actor.name,'${permission}' AS permission,CASE WHEN ${condition(permission,'actor.userId')} THEN 1 ELSE 0 END AS allowed FROM Project p CROSS JOIN Actors actor`).join(' UNION ALL ');
 const matrix=await p.request().query(`WITH Company AS (SELECT 1 id,1 ownerId),
 Project AS (SELECT 42 id,1 companyId,5 userId),
@@ -39,6 +39,28 @@ for(const scenario of scenarios){
  if(Boolean(result.recordset[0].denied)!==scenario.denied)throw Error('Role mutation mismatch: '+scenario.name);
 }
 console.log('SQL Server protected administrator changes: '+scenarios.length+' cases passed (CTE fixtures only).');
+const adminSource=fs.readFileSync('src/app/admin/users/accessActions.ts','utf8');
+const adminPredicate=adminSource.match(/IF (@allowed=0 AND @ownerId<>@actorId AND EXISTS \([\s\S]*?\n        \)) THROW 50003/)[1];
+const removalCases=[
+ {name:'nonowner site admin removes project admin',owner:2,kind:'project',id:42,target:17,allowed:false,denied:true},
+ {name:'nonowner site admin removes company admin',owner:2,kind:'company',id:9,target:17,allowed:false,denied:true},
+ {name:'admin role only in another project still protects company removal',owner:2,kind:'company',id:9,target:18,allowed:false,denied:true},
+ {name:'other project admin role does not block this member removal',owner:2,kind:'project',id:42,target:18,allowed:false,denied:false},
+ {name:'owner site admin removes admin',owner:1,kind:'company',id:9,target:17,allowed:false,denied:false},
+ {name:'ordinary member removal',owner:2,kind:'company',id:9,target:19,allowed:false,denied:false},
+ {name:'existing admin access grant does not demote role',owner:2,kind:'project',id:42,target:17,allowed:true,denied:false},
+ {name:'admin role in another company is out of scope',owner:2,kind:'company',id:9,target:20,allowed:false,denied:false}
+];
+for(const c of removalCases){
+ const result=await p.request().input('allowed',sql.Bit,c.allowed).input('ownerId',sql.Int,c.owner).input('actorId',sql.Int,1)
+ .input('userId',sql.Int,c.target).input('companyId',sql.Int,9).input('kind',sql.VarChar,c.kind).input('id',sql.Int,c.id)
+ .query(`WITH Project AS (SELECT * FROM (VALUES(42,9),(43,9),(44,10)) v(id,companyId)),
+ Employee AS (SELECT * FROM (VALUES(1,9,17),(2,9,18),(3,9,19),(4,10,20)) v(id,companyId,userId)),
+ Project_Employee AS (SELECT * FROM (VALUES(42,1,'admin'),(42,2,'member'),(43,2,'admin'),(42,3,'member'),(44,4,'admin')) v(projectId,employeeId,projectRole))
+ SELECT CASE WHEN ${adminPredicate.replaceAll('dbo.Project_Employee','Project_Employee').replaceAll('dbo.Project','Project').replaceAll('dbo.Employee','Employee')} THEN 1 ELSE 0 END AS denied`);
+ if(Boolean(result.recordset[0].denied)!==c.denied)throw Error('Global admin role protection mismatch: '+c.name);
+}
+console.log('SQL Server global admin protection: '+removalCases.length+' cases passed (CTE fixtures only).');
 const metadata=await p.request().query(`SELECT OBJECT_NAME(parent_object_id) AS tableName,name,type_desc FROM sys.objects WHERE parent_object_id IN (OBJECT_ID('dbo.Project_Employee'),OBJECT_ID('dbo.Project'),OBJECT_ID('dbo.Employee')) AND type IN ('F','C','PK','UQ'); SELECT OBJECT_NAME(object_id) AS tableName,name,is_unique FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Project_Employee') AND name IS NOT NULL;`);
 console.log(JSON.stringify(metadata.recordsets));
 const extra=await p.request().query(`SELECT COUNT(*) AS employeesWithoutAccount FROM Employee WHERE userId IS NULL; SELECT OBJECT_NAME(parent_object_id) AS tableName,name,delete_referential_action_desc FROM sys.foreign_keys WHERE referenced_object_id=OBJECT_ID('dbo.Project');`);
