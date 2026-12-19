@@ -82,9 +82,10 @@ function OptionsMenu({ label, children, onDismiss }: {
   );
 }
 
-export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, locked, onToggleLock, onAddColumn, canManage }: {
+export function BoardOptionsMenu({ showHidden, hasHidden, hiddenCount, onToggle, isLoading, locked, onToggleLock, onAddColumn, canManage }: {
   showHidden: boolean;
   hasHidden: boolean;
+  hiddenCount: number;
   onToggle: () => void;
   isLoading: boolean;
   locked: boolean;
@@ -105,7 +106,7 @@ export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, l
           </button>}
           <button type="button" className={optionStyle} aria-pressed={showHidden} disabled={!hasHidden && !showHidden}
             onClick={() => { onToggle(); close(); }}>
-            {showHidden ? '✓ ' : ''}Показать скрытые колонки
+            {showHidden ? '✓ ' : ''}Показать скрытые колонки ({hiddenCount})
             {isLoading && <span className="block text-xs text-slate-500">Загрузка…</span>}
           </button>
           {canManage && <button type="button" className={optionStyle} onClick={() => { onToggleLock(); close(); }}>
@@ -137,15 +138,13 @@ export function BoardOptionsMenu({ showHidden, hasHidden, onToggle, isLoading, l
 
 interface ColumnOptionsMenuProps {
   name: string;
-  hidden: boolean;
   canMoveLeft: boolean;
   canMoveRight: boolean;
   onRename: (name: string) => void;
   onMove: (direction: -1 | 1) => void;
-  onToggleHidden: () => void;
 }
 
-export default function ColumnOptionsMenu({ name, hidden, canMoveLeft, canMoveRight, onRename, onMove, onToggleHidden }: ColumnOptionsMenuProps) {
+export default function ColumnOptionsMenu({ name, canMoveLeft, canMoveRight, onRename, onMove }: ColumnOptionsMenuProps) {
   const [draft, setDraft] = useState<string>();
   return (
     <OptionsMenu label={`Настройки колонки «${name}»`} onDismiss={() => setDraft(undefined)}>
@@ -154,9 +153,7 @@ export default function ColumnOptionsMenu({ name, hidden, canMoveLeft, canMoveRi
           <button type="button" className={optionStyle} onClick={() => setDraft(name)}>Переименовать колонку</button>
           <button type="button" className={optionStyle} disabled={!canMoveLeft} onClick={() => { onMove(-1); close(); }}>Передвинуть влево</button>
           <button type="button" className={optionStyle} disabled={!canMoveRight} onClick={() => { onMove(1); close(); }}>Передвинуть вправо</button>
-          <button type="button" className={optionStyle} onClick={() => { onToggleHidden(); close(); }}>
-            {hidden ? 'Вернуть колонку' : 'Скрыть колонку'}
-          </button>
+
         </>
       ) : (
         <form className="space-y-2 p-2" onSubmit={event => {

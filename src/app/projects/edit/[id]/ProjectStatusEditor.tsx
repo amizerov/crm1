@@ -1,11 +1,13 @@
 'use client';
 
 import { useConfirmation } from '@/components/ConfirmationProvider';
+import { notify } from '@/lib/notifications';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { StatusTask } from '../../actions/statusActions';
 import {
   createProjectStatus,
+  setProjectStatusVisibility,
   updateProjectStatus,
   deleteProjectStatus,
   reorderProjectStatuses,
@@ -24,12 +26,26 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
   const [isSaving, setIsSaving] = useState(false);
   const [statuses, setStatuses] = useState<StatusTask[]>(initialStatuses);
   const [newStatusName, setNewStatusName] = useState('');
+  const [newHidden, setNewHidden] = useState(false);
   const [newStatusDescription, setNewStatusDescription] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
   const [editingDescription, setEditingDescription] = useState('');
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [showCopyOptions, setShowCopyOptions] = useState(false);
+
+  const handleVisibilityChange = async (status: StatusTask, hidden: boolean) => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      const result = await setProjectStatusVisibility(projectId, status.id, hidden);
+      if (!result.success) { notify(result.error || 'Не удалось сохранить видимость'); return; }
+      setStatuses(current => current.map(item => item.id === status.id ? {...item, isHiddenByDefault: hidden} : item));
+      notify('Видимость статуса сохранена', 'success');
+      router.refresh();
+    } catch { notify('Не удалось сохранить видимость'); }
+    finally { setIsSaving(false); }
+  };
 
   // Добавление статуса
   const handleAddStatus = async () => {
@@ -40,6 +56,7 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
 
     const result = await createProjectStatus({
       projectId,
+      isHiddenByDefault: newHidden,
       status: newStatusName.trim(),
       description: newStatusDescription.trim() || undefined,
       stepOrder: maxOrder + 1
@@ -49,6 +66,7 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
       const newStatus: StatusTask = {
         id: result.statusId,
         projectId,
+        isHiddenByDefault: newHidden,
         status: newStatusName.trim(),
         statusEng: newStatusName.trim().replace(/\s+/g, '_'),
         description: newStatusDescription.trim() || undefined,
@@ -56,6 +74,7 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
       };
       setStatuses([...statuses, newStatus]);
       setNewStatusName('');
+      setNewHidden(false);
       setNewStatusDescription('');
       router.refresh();
     } else {
@@ -220,7 +239,7 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
           {statuses.map((status) => (
             <div
               key={status.id}
-              draggable
+              draggable={!isSaving}
               onDragStart={() => handleDragStart(status.id)}
               onDragOver={(e) => handleDragOver(e, status.id)}
               onDragEnd={handleDragEnd}
@@ -238,6 +257,12 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
                             text-gray-700 dark:text-gray-300">
                 {status.stepOrder}
               </div>
+
+              <label className="flex items-center gap-2 text-sm" onClick={event => event.stopPropagation()}>
+                <input type="checkbox" checked={Boolean(status.isHiddenByDefault)} disabled={isSaving}
+                  onChange={event => handleVisibilityChange(status, event.target.checked)} />
+                Скрыт по умолчанию на доске
+              </label>
 
               {editingId === status.id ? (
                 <>
@@ -364,6 +389,10 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
         </div>
       )}
 
+      <label className="mb-3 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={newHidden} disabled={isSaving} onChange={event => setNewHidden(event.target.checked)} />
+        Новый статус: скрыт по умолчанию на доске
+      </label>
       {/* Добавление нового статуса */}
       <div className="space-y-2">
         <div className="flex gap-2">

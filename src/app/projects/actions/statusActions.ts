@@ -15,6 +15,7 @@ export interface StatusTask {
   status: string;
   statusEng: string;
   description?: string;
+  isHiddenByDefault?: boolean;
 }
 
 // Получить статусы по умолчанию (без проекта)
@@ -22,7 +23,7 @@ export async function getDefaultStatuses(): Promise<StatusTask[]> {
   await requireApprovedUser();
   try {
     const result = await query(
-      `SELECT id, projectId, stepOrder, status, statusEng, description
+      `SELECT id, projectId, stepOrder, status, statusEng, description, isHiddenByDefault
        FROM StatusTask
        WHERE projectId IS NULL
        ORDER BY stepOrder`
@@ -41,7 +42,7 @@ export async function getProjectStatuses(projectId: number): Promise<StatusTask[
     const user = await getCurrentUser();
     if (!user) return [];
     const result = await query(
-      `SELECT s.id, s.projectId, s.stepOrder, s.status, s.statusEng, s.description
+      `SELECT s.id, s.projectId, s.stepOrder, s.status, s.statusEng, s.description, s.isHiddenByDefault
        FROM StatusTask s JOIN Project p ON p.id = s.projectId
        WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
        ORDER BY s.stepOrder`,
@@ -70,8 +71,8 @@ export async function createProjectStatusesFromTemplate(projectId: number, templ
     // Создаём статусы для проекта
     for (const process of processes) {
       await projectMutationQuery(projectId,
-        `INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description)
-         VALUES (@projectId, @stepOrder, @status, @statusEng, @description)`,
+        `INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description, isHiddenByDefault)
+         VALUES (@projectId, @stepOrder, @status, @statusEng, @description, 0)`,
         {
           projectId,
           stepOrder: process.stepOrder,
@@ -96,8 +97,8 @@ export async function createProjectStatusesFromDefault(projectId: number) {
   try {
     // Копируем статусы по умолчанию
     await projectMutationQuery(projectId,
-      `INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description)
-       SELECT @projectId, stepOrder, status, statusEng, description
+      `INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description, isHiddenByDefault)
+       SELECT @projectId, stepOrder, status, statusEng, description, isHiddenByDefault
        FROM StatusTask
        WHERE projectId IS NULL
        ORDER BY stepOrder`,
@@ -118,10 +119,12 @@ export async function createProjectStatus(input: {
   status: string;
   stepOrder?: number;
   description?: string;
+  isHiddenByDefault?: boolean;
 }) {
   const userId = await requireProjectPermission(input.projectId, 'manage');
   try {
-    const { projectId, status, stepOrder, description } = input;
+    const { projectId, status, stepOrder, description, isHiddenByDefault = false } = input;
+    if (typeof isHiddenByDefault !== 'boolean') return {success:false,error:'Некорректный признак скрытия'};
 
     const name = status?.trim();
     if (!name) {
@@ -157,19 +160,20 @@ export async function createProjectStatus(input: {
               UPDATE StatusTask SET stepOrder = stepOrder + 1 WHERE projectId = @projectId AND stepOrder >= @position;
           END;
 
-          INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description)
-          VALUES (@projectId, @position, @status, @statusEng, @description);
+          INSERT INTO StatusTask (projectId, stepOrder, status, statusEng, description, isHiddenByDefault)
+          VALUES (@projectId, @position, @status, @statusEng, @description, @isHiddenByDefault);
           SET @createdStatusId = CONVERT(INT, SCOPE_IDENTITY());
           SET @result = 'saved';
         END;
         SELECT @result AS result, @createdStatusId AS statusId,
-          s.id, s.projectId, s.stepOrder, s.status, s.statusEng, s.description
+          s.id, s.projectId, s.stepOrder, s.status, s.statusEng, s.description, s.isHiddenByDefault
         FROM (VALUES (1)) outcome(marker)
         LEFT JOIN StatusTask s ON @result = 'saved' AND s.projectId = @projectId
         ORDER BY s.stepOrder, s.id;
       `),
       {
         userId,
+        isHiddenByDefault,
         projectId,
         stepOrder: stepOrder ?? null,
         status: name,
@@ -182,8 +186,8 @@ export async function createProjectStatus(input: {
     if (!result?.statusId) return { success: false, error: 'Проект недоступен' };
     revalidatePath(`/projects/${projectId}`);
     const statuses: StatusTask[] = [result, ...otherStatuses].map(
-      ({ id, projectId, stepOrder, status, statusEng, description }) =>
-        ({ id, projectId, stepOrder, status, statusEng, description })
+      ({ id, projectId, stepOrder, status, statusEng, description, isHiddenByDefault }) =>
+        ({ id, projectId, stepOrder, status, statusEng, description, isHiddenByDefault })
     );
     return { success: true, statusId: result.statusId as number, statuses };
   } catch (error) {
@@ -198,11 +202,13 @@ export async function updateProjectStatus(input: {
   status: string;
   stepOrder: number;
   description?: string;
+  isHiddenByDefault?: boolean;
   projectId: number;
 }) {
   await requireProjectPermission(input.projectId, 'manage');
   try {
-    const { id, status, stepOrder, description, projectId } = input;
+    const { id, status, stepOrder, description, projectId, isHiddenByDefault } = input;
+    if (isHiddenByDefault !== undefined && typeof isHiddenByDefault !== 'boolean') return {success:false,error:'Некорректный признак скрытия'};
 
     if (!status?.trim()) {
       return { success: false, error: 'Название статуса обязательно' };
@@ -213,10 +219,12 @@ export async function updateProjectStatus(input: {
        SET status = @status, 
            statusEng = @statusEng,
            stepOrder = @stepOrder, 
-           description = @description
+           description = @description,
+           isHiddenByDefault = COALESCE(@isHiddenByDefault, isHiddenByDefault)
        WHERE id = @id AND projectId = @projectId`,
       {
         id,
+        isHiddenByDefault: isHiddenByDefault ?? null,
         status: status.trim(),
         statusEng: status.trim().replace(/\s+/g, '_'),
         stepOrder,
@@ -288,5 +296,23 @@ export async function reorderProjectStatuses(projectId: number, statusIds: numbe
   } catch (error) {
     console.error('reorderProjectStatuses error:', error);
     return { success: false, error: 'Ошибка при изменении порядка статусов' };
+  }
+}
+
+// Change visibility without overwriting a concurrently edited name or order.
+export async function setProjectStatusVisibility(projectId: number, statusId: number, isHiddenByDefault: boolean) {
+  if (!Number.isInteger(projectId) || projectId < 1 || projectId > 2147483647 ||
+      !Number.isInteger(statusId) || statusId < 1 || statusId > 2147483647 || typeof isHiddenByDefault !== 'boolean') {
+    return { success: false, error: 'Некорректные данные статуса' };
+  }
+  try {
+    const [result] = await projectMutationQuery(projectId, `UPDATE StatusTask SET isHiddenByDefault=@isHiddenByDefault
+      WHERE id=@statusId AND projectId=@permissionProjectId;
+      SELECT @@ROWCOUNT AS affected;`, {statusId, isHiddenByDefault});
+    if (!result?.affected) return {success:false,error:'Статус не найден в проекте'};
+    revalidatePath(`/projects/edit/${projectId}`);
+    return {success:true};
+  } catch {
+    return {success:false,error:'Не удалось сохранить видимость статуса'};
   }
 }

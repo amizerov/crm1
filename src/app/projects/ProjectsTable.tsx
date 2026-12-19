@@ -72,7 +72,7 @@ export default function ProjectsTable({ projects, isPending = false }: ProjectsT
     else {
       localStorage.setItem('selectedCompanyId', String(project.companyId));
       localStorage.setItem('selectedProjectId', String(project.id));
-      router.push('/tasks');
+      router.push('/tasks/views');
     }
   };
 

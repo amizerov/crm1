@@ -9,7 +9,7 @@ export async function getProjectPermissions(projectId: number) {
     CASE WHEN ${projectPermissionCondition('roles')} THEN 1 ELSE 0 END AS isOwner,
     (SELECT COALESCE(u.nicName,u.fullName,u.login) FROM Company c JOIN Users u ON u.id=c.ownerId WHERE c.id=p.companyId) AS ownerName
     FROM Project p WHERE p.id=@projectId AND ${projectPermissionCondition('view')}`, { projectId, userId });
-    return { canManage: Boolean(row?.canManage), isOwner: Boolean(row?.isOwner), ownerName: row?.ownerName as string | undefined };
+    return { hasAccess: Boolean(row), canManage: Boolean(row?.canManage), isOwner: Boolean(row?.isOwner), ownerName: row?.ownerName as string | undefined };
 }
 export async function requireProjectPermission(projectId: number, permission: ProjectPermission) {
     const userId = await requireApprovedUser();

@@ -3,7 +3,6 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
 import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
-import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
 import { taskAccessCondition } from '../taskAccess';
 
 type Task = {
@@ -40,7 +39,7 @@ type Task = {
 export async function getTasks(
   executorId?: number,
   companyId?: number,
-  includeHiddenStatuses = false
+  _includeHiddenStatuses = true
 ): Promise<Task[]> {
   await requireApprovedUser();
   try {
@@ -53,12 +52,7 @@ export async function getTasks(
     // Строим WHERE условие для фильтрации
     let whereClause = 'WHERE st.status IS NOT NULL';
     const params: any = { userId: currentUser.id };
-    if (!includeHiddenStatuses) {
-      whereClause += ' AND st.status NOT IN (@pausedStatus, @cancelledStatus)';
-      const [pausedStatus, cancelledStatus] = hiddenKanbanStatuses;
-      params.pausedStatus = pausedStatus;
-      params.cancelledStatus = cancelledStatus;
-    }
+
     
     // Получаем все компании пользователя (собственные, где он член, и где он сотрудник)
     const userCompaniesResult = await query(`

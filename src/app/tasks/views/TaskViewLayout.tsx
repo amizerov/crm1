@@ -20,7 +20,6 @@ import type { TaskViewMode } from '../types';
 import { createProjectStatus, type StatusTask } from '@/app/projects/actions/statusActions';
 import { filterTasksByEmployees } from '@/lib/taskFilters';
 import { notify } from '@/lib/notifications';
-import { hiddenKanbanStatuses } from '../hiddenKanbanStatuses';
 import { useKanbanColumns } from './desk/useKanbanColumns';
 import ColumnOptionsMenu, { BoardOptionsMenu } from './desk/components/ColumnOptionsMenu';
 import { useTaskPolling, type TaskSnapshot } from '../useTaskPolling';
@@ -118,27 +117,15 @@ export default function TaskViewLayout({
   
   // Состояние UI
   const [currentView, setCurrentView] = useState<TaskViewMode>('desk'); // ✅ Канбан по умолчанию
-  const [expandedKanban, setExpandedKanban] = useState<{ companyId: number; tasks: Task[] } | null>(null);
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [isLeftPanelVisible, setIsLeftPanelVisible] = useState<boolean>(true);
 
-  const hasInitiallyHiddenStatuses = currentStatuses.some(({ status }) =>
-    hiddenKanbanStatuses.some(hiddenStatus => hiddenStatus === status)
-  );
   const projectAvailable = !isInitialLoading && projects.some(project => project.id === selectedProjectId);
   const selectedCompany = userCompanies.find(company => company.id === selectedCompanyId);
-  const loadExpandedKanban = projectAvailable && hasInitiallyHiddenStatuses;
   const tasks = useMemo(() => allTasks.filter(task => task.projectId === selectedProjectId), [allTasks, selectedProjectId]);
 
-  const applyTaskSnapshot = useCallback(({ tasks, expandedTasks, dependencies }: TaskSnapshot) => {
+  const applyTaskSnapshot = useCallback(({ tasks, dependencies }: TaskSnapshot) => {
     setAllTasks(current => JSON.stringify(current) === JSON.stringify(tasks) ? current : tasks);
-    if (expandedTasks) {
-      setExpandedKanban(current =>
-        current?.companyId === selectedCompanyId && JSON.stringify(current.tasks) === JSON.stringify(expandedTasks)
-          ? current
-          : { companyId: selectedCompanyId, tasks: expandedTasks }
-      );
-    }
     if (dependencies) {
       setProjectLinks(current =>
         current?.projectId === selectedProjectId && JSON.stringify(current.links) === JSON.stringify(dependencies)
@@ -148,12 +135,12 @@ export default function TaskViewLayout({
     }
     setSelectedTask(current => {
       if (!current) return null;
-      const updated = (expandedTasks ?? tasks).find(task => task.id === current.id && task.projectId === selectedProjectId);
+      const updated = tasks.find(task => task.id === current.id && task.projectId === selectedProjectId);
       return updated && JSON.stringify(updated) === JSON.stringify(current) ? current : updated ?? null;
     });
   }, [selectedCompanyId, selectedProjectId]);
 
-  useTaskPolling(selectedCompanyId, projectAvailable && !isPending, loadExpandedKanban, applyTaskSnapshot, refreshVersion, selectedProjectId);
+  useTaskPolling(selectedCompanyId, projectAvailable && !isPending, false, applyTaskSnapshot, refreshVersion, selectedProjectId);
 
   useEffect(() => {
     if (!selectedProjectId) return;
@@ -171,39 +158,22 @@ export default function TaskViewLayout({
     setProjectLinks({ projectId: selectedProjectId, links: await getTaskDependencies(selectedProjectId) });
   };
 
-  useEffect(() => {
-    if (!loadExpandedKanban) return;
-
-    let cancelled = false;
-    getTasks(undefined, selectedCompanyId || undefined, true)
-      .then(loadedTasks => {
-        if (!cancelled) {
-          setExpandedKanban({ companyId: selectedCompanyId, tasks: loadedTasks });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setExpandedKanban(null);
-          notify('Не удалось загрузить задачи для скрытых колонок');
-        }
-      });
-
-    return () => { cancelled = true; };
-  }, [loadExpandedKanban, selectedCompanyId]);
-
-  const expandedTasks = loadExpandedKanban && expandedKanban?.companyId === selectedCompanyId
-    ? expandedKanban.tasks
-    : undefined;
-  const [projectManagement, setProjectManagement] = useState<{id:number;allowed:boolean}>();
+  const [projectManagement, setProjectManagement] = useState<{id:number;allowed:boolean;roleLabel:string}>();
   useEffect(() => {
     let active = true;
     if (selectedProjectId > 0) getProjectCapabilities(selectedProjectId)
-      .then(p => { if (active) setProjectManagement({id:selectedProjectId,allowed:p.canManage}); })
-      .catch(() => { if (active) setProjectManagement(undefined); });
+      .then(p => { if (active) setProjectManagement({
+        id: selectedProjectId,
+        allowed: p.canManage,
+        roleLabel: !p.hasAccess ? 'Нет доступа к проекту' : p.isOwner ? 'Владелец компании' : p.canManage ? 'Администратор проекта' : 'Участник проекта',
+      }); })
+      .catch(() => { if (active) setProjectManagement({id:selectedProjectId,allowed:false,roleLabel:'Роль недоступна'}); });
     return () => { active = false; };
   }, [selectedProjectId]);
   const canManageProject = projectManagement?.id === selectedProjectId && projectManagement.allowed;
-  const kanbanColumns = useKanbanColumns(currentUserId, selectedProjectId, currentStatuses, Boolean(expandedTasks));
+  const projectRoleLabel = !projectAvailable ? 'Проект не выбран'
+    : projectManagement?.id === selectedProjectId ? projectManagement.roleLabel : 'Загрузка роли…';
+  const kanbanColumns = useKanbanColumns(currentUserId, selectedProjectId, currentStatuses);
   const addColumn = async (name: string) => {
     if (!projectAvailable || !canManageProject || kanbanColumns.locked) return false;
 
@@ -216,9 +186,7 @@ export default function TaskViewLayout({
 
       if (activeProject.current === selectedProjectId) {
         setCurrentStatuses(result.statuses);
-        if (!kanbanColumns.showHidden && hiddenKanbanStatuses.some(hidden => hidden === name)) {
-          kanbanColumns.toggleShowHidden();
-        }
+
       }
       notify('Колонка добавлена', 'success');
       return true;
@@ -228,16 +196,14 @@ export default function TaskViewLayout({
     }
   };
   const boardOptions = (
-    <BoardOptionsMenu canManage={Boolean(canManageProject)} key={selectedProjectId} showHidden={kanbanColumns.showHidden} hasHidden={kanbanColumns.hasHidden}
+    <BoardOptionsMenu canManage={Boolean(canManageProject)} key={selectedProjectId} showHidden={kanbanColumns.showHidden} hasHidden={kanbanColumns.hasHidden} hiddenCount={kanbanColumns.hiddenCount}
       onToggle={kanbanColumns.toggleShowHidden}
       locked={kanbanColumns.locked}
       onToggleLock={kanbanColumns.toggleLock}
       onAddColumn={addColumn}
-      isLoading={kanbanColumns.showHidden && loadExpandedKanban && !expandedTasks} />
+      isLoading={false} />
   );
-  const projectTasks = useMemo(() => expandedTasks
-    ? expandedTasks.filter(task => task.projectId === selectedProjectId)
-    : tasks, [expandedTasks, selectedProjectId, tasks]);
+  const projectTasks = tasks;
   const taskPath = useMemo(() => {
     const tasksById = new Map(projectTasks.map(task => [task.id, task]));
     const path: Task[] = [];
@@ -399,13 +365,12 @@ export default function TaskViewLayout({
     if (!projectAvailable) return;
     startTransition(async () => {
       const companyId = selectedCompanyId || undefined;
-      const [newTasks, expandedTasks, statuses, dependencies] = await Promise.all([
+      const [newTasks, statuses, dependencies] = await Promise.all([
         getTasks(undefined, companyId),
-        loadExpandedKanban ? getTasks(undefined, companyId, true) : undefined,
         getTaskStatuses(selectedProjectId),
         getTaskDependencies(selectedProjectId),
       ]);
-      applyTaskSnapshot({ tasks: newTasks, expandedTasks, dependencies });
+      applyTaskSnapshot({ tasks: newTasks, dependencies });
       setCurrentStatuses(statuses);
     });
   };
@@ -469,7 +434,6 @@ export default function TaskViewLayout({
   const handleTaskDeleted = (taskId: number) => {
     setRefreshVersion(version => version + 1);
     setAllTasks(prev => prev.filter(task => task.id !== taskId));
-    setExpandedKanban(prev => prev && { ...prev, tasks: prev.tasks.filter(task => task.id !== taskId) });
     if (selectedTask?.id === taskId) {
       setSelectedTask(null);
     }
@@ -480,7 +444,6 @@ export default function TaskViewLayout({
     setSelectedTask(current => current && updateDescription(current));
     setRefreshVersion(version => version + 1);
     setAllTasks(current => current.map(updateDescription));
-    setExpandedKanban(current => current && { ...current, tasks: current.tasks.map(updateDescription) });
   };
 
   // Рендерим основной контент в зависимости от вида
@@ -563,12 +526,10 @@ export default function TaskViewLayout({
                 return (
                   <ColumnOptionsMenu
                     name={column.displayName}
-                    hidden={column.hidden}
                     canMoveLeft={index > 0}
                     canMoveRight={index < kanbanColumns.columns.length - 1}
                     onRename={name => kanbanColumns.rename(id, name)}
                     onMove={direction => kanbanColumns.move(id, direction)}
-                    onToggleHidden={() => kanbanColumns.toggleHidden(id)}
                   />
                 );
               }}
@@ -615,6 +576,7 @@ export default function TaskViewLayout({
         {isLeftPanelVisible && (
           <LeftPanel 
             currentUserName={currentUserName}
+            projectRoleLabel={projectRoleLabel}
             userCompanies={userCompanies}
             selectedCompanyId={selectedCompanyId}
             onCompanyChange={handleCompanyChange}

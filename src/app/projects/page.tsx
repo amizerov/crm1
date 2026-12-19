@@ -86,7 +86,7 @@ export default function ProjectsPage() {
           <StatCard label="Всего проектов" value={projects.length} />
           {projects.length > 0 && <div className="px-3 py-1.5 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded">
             <span className="text-xs italic text-blue-700 dark:text-blue-300">
-              💡 Нажмите на строку для редактирования
+              💡 Выберите проект, чтобы открыть его
             </span>
           </div>}
         </>

@@ -1,18 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { hiddenKanbanStatuses } from '../../hiddenKanbanStatuses';
 import type { StatusTask } from '@/app/projects/actions/statusActions';
 
 interface Preferences {
   order: number[];
   names: Record<number, string>;
-  hidden: Record<number, boolean>;
   showHidden: boolean;
   locked: boolean;
 }
 
-const initial: Preferences = { order: [], names: {}, hidden: {}, showHidden: false, locked: true };
+const initial: Preferences = { order: [], names: {}, showHidden: false, locked: true };
 
 function readPreferences(key: string): Preferences {
   try {
@@ -20,7 +18,6 @@ function readPreferences(key: string): Preferences {
     return {
       order: Array.isArray(saved?.order) ? saved.order.filter(Number.isInteger) : [],
       names: saved?.names ?? {},
-      hidden: saved?.hidden ?? {},
       showHidden: saved?.showHidden === true,
       locked: saved?.locked !== false,
     };
@@ -29,7 +26,7 @@ function readPreferences(key: string): Preferences {
   }
 }
 
-export function useKanbanColumns(userId: number, projectId: number, statuses: StatusTask[], expandedLoaded: boolean) {
+export function useKanbanColumns(userId: number, projectId: number, statuses: StatusTask[]) {
   const key = `kanbanColumns:${userId}:${projectId}`;
   const [stored, setStored] = useState<{ key: string; preferences: Preferences }>();
   const preferences = stored?.key === key ? stored.preferences : initial;
@@ -44,21 +41,20 @@ export function useKanbanColumns(userId: number, projectId: number, statuses: St
     return ids.flatMap(id => {
       const status = byId.get(id);
       if (!status) return [];
-      const initiallyHidden = hiddenKanbanStatuses.some(name => name === status.status);
+      const initiallyHidden = Boolean(status.isHiddenByDefault);
       const name = preferences.names[id];
-      const hidden = preferences.hidden[id];
       return [{
         ...status,
         initiallyHidden,
         displayName: typeof name === 'string' && name.trim() ? name : status.status,
-        hidden: typeof hidden === 'boolean' ? hidden : initiallyHidden,
+        hidden: initiallyHidden,
       }];
     });
   }, [statuses, preferences]);
 
   const columns = useMemo(() => ordered.filter(column =>
-    (!column.hidden || preferences.showHidden) && (!column.initiallyHidden || expandedLoaded)
-  ), [ordered, preferences.showHidden, expandedLoaded]);
+    (!column.hidden || preferences.showHidden)
+  ), [ordered, preferences.showHidden]);
 
   function save(next: Preferences) {
     setStored({ key, preferences: next });
@@ -70,6 +66,7 @@ export function useKanbanColumns(userId: number, projectId: number, statuses: St
     columns,
     showHidden: preferences.showHidden,
     hasHidden: ordered.some(column => column.hidden),
+    hiddenCount: ordered.filter(column => column.hidden).length,
     locked: preferences.locked,
     toggleLock: () => save({ ...preferences, locked: !preferences.locked }),
     toggleShowHidden: () => save({ ...preferences, showHidden: !preferences.showHidden }),
@@ -77,11 +74,6 @@ export function useKanbanColumns(userId: number, projectId: number, statuses: St
       if (preferences.locked) return;
       const name = displayName.trim();
       if (name) save({ ...preferences, names: { ...preferences.names, [id]: name } });
-    },
-    toggleHidden: (id: number) => {
-      if (preferences.locked) return;
-      const column = ordered.find(item => item.id === id);
-      if (column) save({ ...preferences, hidden: { ...preferences.hidden, [id]: !column.hidden } });
     },
     move: (id: number, direction: -1 | 1) => {
       if (preferences.locked) return;

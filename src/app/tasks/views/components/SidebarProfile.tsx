@@ -7,7 +7,7 @@ import { getProfileAvatar } from '@/app/profile/actions/account';
 import { useRouter } from 'next/navigation';
 import { logoutAction } from '@/app/(auth)/actions/login';
 
-export default function SidebarProfile({ name }: { name: string }) {
+export default function SidebarProfile({ name, roleLabel }: { name: string; roleLabel: string }) {
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [avatar, setAvatar] = useState<string | null>(null);
@@ -88,7 +88,7 @@ export default function SidebarProfile({ name }: { name: string }) {
         <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-600 text-xs font-semibold text-white">{avatar ? <img src={avatar} alt="" onError={() => setAvatar(null)} className="h-full w-full object-cover" /> : initials}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium" title={name}>{name}</span>
-          <span className="block text-xs text-gray-500 dark:text-gray-400">Учётная запись</span>
+          <span className="block text-xs text-gray-500 dark:text-gray-400">{roleLabel}</span>
         </span>
         <span aria-hidden="true" className="text-gray-500">···</span>
       </button>

@@ -13,7 +13,7 @@ export async function getTaskStatuses(projectId?: number): Promise<StatusTask[]>
   await requireApprovedUser();
   try {
     const result = await query(`
-      SELECT id, projectId, status, statusEng, stepOrder
+      SELECT id, projectId, status, statusEng, stepOrder, isHiddenByDefault
       FROM StatusTask
       WHERE projectId IS NULL
       ORDER BY stepOrder

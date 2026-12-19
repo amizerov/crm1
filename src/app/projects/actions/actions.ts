@@ -180,8 +180,8 @@ export async function addProject(formData: FormData) {
         INSERT INTO StatusTask(projectId,stepOrder,status,statusEng,description)
         SELECT @nextId,stepOrder,stepName,REPLACE(stepName,' ','_'),description FROM Process WHERE templateId=@templateId;
       ELSE
-        INSERT INTO StatusTask(projectId,stepOrder,status,statusEng,description)
-        SELECT @nextId,stepOrder,status,statusEng,description FROM StatusTask WHERE projectId IS NULL;
+        INSERT INTO StatusTask(projectId,stepOrder,status,statusEng,description,isHiddenByDefault)
+        SELECT @nextId,stepOrder,status,statusEng,description,isHiddenByDefault FROM StatusTask WHERE projectId IS NULL;
       COMMIT; END TRY BEGIN CATCH IF XACT_STATE()<>0 ROLLBACK; THROW; END CATCH;`, {
       projectName, description: description || null, companyId: parseInt(companyId), userId: currentUser.id, templateId
     });

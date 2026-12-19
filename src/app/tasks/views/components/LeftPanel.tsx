@@ -17,6 +17,7 @@ interface Project {
 
 interface LeftPanelProps {
   currentUserName: string;
+  projectRoleLabel: string;
   onlyMyTasks: boolean;
   onToggleMyTasks: () => void;
   userCompanies: UserCompany[];
@@ -35,6 +36,7 @@ interface LeftPanelProps {
 
 export default function LeftPanel({ 
   currentUserName,
+  projectRoleLabel,
   onlyMyTasks,
   onToggleMyTasks,
   userCompanies, 
@@ -234,7 +236,7 @@ export default function LeftPanel({
           </div>
         )}
       </div>
-      <SidebarProfile name={currentUserName} />
+      <SidebarProfile name={currentUserName} roleLabel={projectRoleLabel} />
     </div>
   );
 }
