@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react';
 
-const optionStyle = 'block w-full cursor-pointer rounded px-2.5 py-1.5 text-left text-sm hover:bg-slate-100 focus-visible:bg-slate-100 disabled:cursor-default disabled:opacity-40 dark:hover:bg-slate-700 dark:focus-visible:bg-slate-700';
+const optionStyle = 'block w-full cursor-pointer whitespace-nowrap rounded px-2.5 py-1.5 text-left text-sm hover:bg-slate-100 focus-visible:bg-slate-100 disabled:cursor-default disabled:opacity-40 dark:hover:bg-slate-700 dark:focus-visible:bg-slate-700';
 
 function OptionsMenu({ label, children, onDismiss }: {
   label: string;
@@ -53,7 +53,7 @@ function OptionsMenu({ label, children, onDismiss }: {
         id={id}
         popover="auto"
         aria-label={label}
-        className="fixed inset-auto m-0 w-56 max-w-[calc(100dvw-16px)] rounded-md border border-slate-200 bg-white p-1 text-slate-800 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        className="fixed inset-auto m-0 w-80 max-w-[calc(100dvw-16px)] overflow-x-auto rounded-md border border-slate-200 bg-white p-1 text-slate-800 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
         onMouseDown={event => event.stopPropagation()}
         onKeyDown={event => {
           if (event.key === 'Escape') {
@@ -65,7 +65,7 @@ function OptionsMenu({ label, children, onDismiss }: {
         onBeforeToggle={event => {
           if ((event.nativeEvent as ToggleEvent).newState !== 'open' || !trigger.current) return;
           const anchor = trigger.current.getBoundingClientRect();
-          const width = Math.min(224, window.innerWidth - 16);
+          const width = Math.min(320, window.innerWidth - 16);
           event.currentTarget.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
           event.currentTarget.style.top = `${anchor.bottom + 4}px`;
         }}
