@@ -440,8 +440,62 @@ body {
 .crm-landing .video-controls .video-playback { min-width: 144px; margin-left: 12px; border-color: transparent; background: none; }
 /* The source MP4 has a progress line below y=560; keep the caption above it. */
 .crm-landing .video-area { display: grid; place-items: center; flex: 1; min-height: 0; container-type: size; }
-.crm-landing .video-viewport { width: min(100cqw, calc(100cqh * 1100 / 560)); aspect-ratio: 1100 / 560; overflow: hidden; border-radius: 20px; background: #edf2fa; }
+.crm-landing .video-viewport { position: relative; container-type: inline-size; width: min(100cqw, calc(100cqh * 1100 / 560)); aspect-ratio: 1100 / 560; overflow: hidden; border-radius: 20px; background: #edf2fa; }
 .crm-landing .landing-video { display: block; width: 100%; height: auto; background: #edf2fa; }
+.crm-landing .video-watermark { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; user-select: none; color: rgb(185 45 45 / 24%); font-size: 15cqw; font-weight: 900; line-height: 1; letter-spacing: .04em; }
+.crm-landing .video-watermark-ordered { color: rgb(17 125 100 / 75%); }
+.crm-landing .video-watermark-transforming { animation: landing-order-to-treasure .45s ease-in both; }
+@keyframes landing-order-to-treasure {
+    0% { opacity: 1; transform: scale(1); }
+    55% { color: #ffd76b; opacity: 1; transform: scale(1.04); text-shadow: 0 0 20px #ffd76b; }
+    100% { color: #ffd76b; opacity: 0; transform: scale(1.35); filter: blur(10px); }
+}
+.crm-landing .video-treasure-rain { position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; }
+.crm-landing .video-treasure-shockwave { position: absolute; left: 50%; top: 50%; width: 65%; aspect-ratio: 3; border: 2px solid #ffe6a0; border-radius: 50%; background: radial-gradient(ellipse, #ffe9a180, #ffd25c25 55%, transparent 70%); animation: landing-treasure-burst .65s ease-out both; }
+@keyframes landing-treasure-burst {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(.6); }
+    20% { opacity: 1; }
+    to { opacity: 0; transform: translate(-50%, -50%) scale(1.9); }
+}
+.crm-landing .video-treasure-particle { position: absolute; opacity: 0; }
+.crm-landing .video-treasure-coin { display: grid; place-items: center; width: 1.35em; height: 1.35em; border: .09em solid #ffe99b; border-radius: 50%; background: linear-gradient(135deg, #fff4ad, #ffd34e 38%, #e6a51a 70%, #ffe994); color: #a76b09; box-shadow: inset 0 0 0 .06em #d89c20, 0 .08em .2em #9c691c40; font-weight: 900; line-height: 1; }
+.crm-landing .video-treasure-diamond { display: block; width: 1.5em; height: 1.35em; filter: drop-shadow(0 .08em .12em #448da840); }
+.crm-landing .video-treasure-scene { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.crm-landing .video-treasure-bag-body { transform-box: fill-box; transform-origin: center bottom; animation: landing-bag-fill .45s .2s ease-out both; }
+@keyframes landing-bag-fill {
+    0% { opacity: 0; transform: scale(.7); }
+    70% { opacity: 1; transform: scale(1.08); }
+    100% { opacity: 1; transform: scale(1); }
+}
+.crm-landing .video-treasure-spilled { animation: landing-coin-spill 1.1s linear both; }
+@keyframes landing-coin-spill {
+    0% { opacity: 0; transform: translate(var(--spill-x), var(--spill-y)) rotate(-80deg); }
+    8% { opacity: 1; }
+    25% { transform: translate(calc(var(--spill-x) * .75), calc(var(--spill-y) - 3px)) rotate(-45deg); animation-timing-function: ease-in; }
+    70% { transform: translate(0, 0) rotate(0); animation-timing-function: ease-out; }
+    83% { transform: translate(1px, -5px) rotate(12deg); }
+    100% { opacity: 1; transform: translate(0, 0) rotate(0); }
+}
+.crm-landing .video-treasure-paper { animation: landing-paper-spill 1.8s ease-in-out both; }
+@keyframes landing-paper-spill {
+    0% { opacity: 0; transform: translate(var(--spill-x), var(--spill-y)) rotate(-28deg); }
+    10% { opacity: 1; }
+    30% { transform: translate(calc(var(--spill-x) * .6), calc(var(--spill-y) * .8)) rotate(30deg); }
+    60% { transform: translate(calc(var(--spill-x) * .3), calc(var(--spill-y) * .4)) rotate(-18deg); }
+    85% { transform: translate(0, -3px) rotate(8deg); }
+    100% { opacity: 1; transform: translate(0, 0) rotate(0); }
+}
+.crm-landing .video-treasure-floor-shadow { animation: landing-floor-shadow .25s both; }
+@keyframes landing-floor-shadow {
+    from { opacity: 0; }
+    to { opacity: .14; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .crm-landing .video-watermark-transforming { animation: none; visibility: hidden; }
+    .crm-landing .video-treasure-particle { display: none; }
+    .crm-landing .video-treasure-shockwave { display: none; }
+    .crm-landing .video-treasure-bag-body, .crm-landing .video-treasure-spilled, .crm-landing .video-treasure-floor-shadow { animation: none; }
+}
 .crm-landing .features { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 6%; padding: 95px 0; }
 .crm-landing .features h2 { margin-bottom: 20px; font-size: clamp(36px,3.5vw,51px); }
 .crm-landing .features a { display: inline-block; margin-top: 14px; color: var(--b); font-size: 16px; font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
