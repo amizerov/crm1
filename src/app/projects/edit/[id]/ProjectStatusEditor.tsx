@@ -2,7 +2,7 @@
 
 import { useConfirmation } from '@/components/ConfirmationProvider';
 import { notify } from '@/lib/notifications';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { StatusTask } from '../../actions/statusActions';
 import {
@@ -32,6 +32,7 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
   const [editingName, setEditingName] = useState('');
   const [editingDescription, setEditingDescription] = useState('');
   const [draggedId, setDraggedId] = useState<number | null>(null);
+  const dragState = useRef<{ id: number; before: StatusTask[]; order: StatusTask[] } | null>(null);
   const [showCopyOptions, setShowCopyOptions] = useState(false);
 
   const handleVisibilityChange = async (status: StatusTask, hidden: boolean) => {
@@ -191,41 +192,66 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
     setIsSaving(false);
   };
 
-  // Drag & Drop
-  const handleDragStart = (statusId: number) => {
+  const saveStatusOrder = async (next: StatusTask[], before: StatusTask[]) => {
+    if (next.every((status, index) => status.id === before[index]?.id)) return;
+    setIsSaving(true);
+    try {
+      const result = await reorderProjectStatuses(projectId, next.map(status => status.id));
+      if (!result.success) throw new Error(result.error);
+      setStatuses(next);
+      notify('Порядок статусов сохранён', 'success');
+      router.refresh();
+    } catch {
+      setStatuses(before);
+      notify('Не удалось сохранить порядок статусов');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const moveStatus = (statusId: number, direction: -1 | 1) => {
+    if (isSaving || dragState.current || editingId !== null) return;
+    const index = statuses.findIndex(status => status.id === statusId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= statuses.length) return;
+    const next = [...statuses];
+    [next[index], next[target]] = [next[target], next[index]];
+    const reordered = next.map((status, position) => ({...status, stepOrder: position + 1}));
+    setStatuses(reordered);
+    void saveStatusOrder(reordered, statuses);
+  };
+
+  const handleDragStart = (event: React.DragEvent, statusId: number) => {
+    if (isSaving || editingId !== null) { event.preventDefault(); return; }
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(statusId));
+    dragState.current = {id: statusId, before: statuses, order: statuses};
     setDraggedId(statusId);
   };
 
-  const handleDragOver = (e: React.DragEvent, targetId: number) => {
-    e.preventDefault();
-    if (!draggedId || draggedId === targetId) return;
-
-    const draggedIndex = statuses.findIndex(s => s.id === draggedId);
-    const targetIndex = statuses.findIndex(s => s.id === targetId);
-
-    const newStatuses = [...statuses];
-    const [draggedItem] = newStatuses.splice(draggedIndex, 1);
-    newStatuses.splice(targetIndex, 0, draggedItem);
-
-    const reordered = newStatuses.map((s, index) => ({
-      ...s,
-      stepOrder: index + 1
-    }));
-
-    setStatuses(reordered);
+  const handleDragOver = (event: React.DragEvent, targetId: number) => {
+    const drag = dragState.current;
+    if (!drag || isSaving) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    if (drag.id === targetId) return;
+    const from = drag.order.findIndex(status => status.id === drag.id);
+    const to = drag.order.findIndex(status => status.id === targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [...drag.order];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    drag.order = next.map((status, index) => ({...status, stepOrder: index + 1}));
+    setStatuses(drag.order);
   };
 
-  const handleDragEnd = async () => {
-    if (!draggedId) {
-      setDraggedId(null);
-      return;
-    }
-
-    setIsSaving(true);
-    await reorderProjectStatuses(projectId, statuses.map(s => s.id));
+  const handleDragEnd = (event: React.DragEvent) => {
+    const drag = dragState.current;
+    dragState.current = null;
     setDraggedId(null);
-    setIsSaving(false);
-    router.refresh();
+    if (!drag) return;
+    if (event.dataTransfer.dropEffect === 'none') { setStatuses(drag.before); return; }
+    void saveStatusOrder(drag.order, drag.before);
   };
 
   return (
@@ -236,37 +262,34 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
 
       {statuses.length > 0 ? (
         <div className="space-y-2 mb-4">
-          {statuses.map((status) => (
+          {statuses.map((status, index) => (
             <div
               key={status.id}
-              draggable={!isSaving}
-              onDragStart={() => handleDragStart(status.id)}
               onDragOver={(e) => handleDragOver(e, status.id)}
-              onDragEnd={handleDragEnd}
+              onDrop={event => { if (dragState.current) event.preventDefault(); }}
               className={`
-                flex items-center gap-3 p-3 border rounded-lg cursor-move transition-all
+                flex items-center gap-3 p-3 border rounded-lg transition-all
                 ${draggedId === status.id ? 'opacity-50 scale-95' : 'opacity-100 scale-100'}
                 bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600
                 hover:bg-gray-100 dark:hover:bg-gray-600 hover:shadow-md
               `}
             >
-              <div className="text-gray-400 dark:text-gray-500 text-lg">⋮⋮</div>
-
-              <div className="flex-shrink-0 w-8 h-8 flex items-center justify-center 
-                            bg-gray-200 dark:bg-gray-600 rounded-full font-bold text-sm
-                            text-gray-700 dark:text-gray-300">
-                {status.stepOrder}
+              <div
+                draggable={!isSaving && editingId === null}
+                onDragStart={event => handleDragStart(event, status.id)}
+                onDragEnd={handleDragEnd}
+                title="Перетащить статус"
+                aria-label={`Перетащить статус ${status.status}`}
+                className={`flex shrink-0 select-none items-center gap-3 ${isSaving || editingId !== null ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
+              >
+                <span aria-hidden="true" className="text-lg text-gray-400 dark:text-gray-500">⋮⋮</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-sm font-bold text-gray-700 dark:bg-gray-600 dark:text-gray-300">
+                  {status.stepOrder}
+                </span>
               </div>
 
-              <label className="flex items-center gap-2 text-sm" onClick={event => event.stopPropagation()}>
-                <input type="checkbox" checked={Boolean(status.isHiddenByDefault)} disabled={isSaving}
-                  onChange={event => handleVisibilityChange(status, event.target.checked)} />
-                Скрыт по умолчанию на доске
-              </label>
-
               {editingId === status.id ? (
-                <>
-                  <div className="flex-1 space-y-2">
+                <div className="min-w-0 flex-1 space-y-2">
                     <input
                       type="text"
                       value={editingName}
@@ -285,7 +308,31 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
                       placeholder="Описание (необязательно)"
                     />
                   </div>
-                  <button
+              ) : (
+                <div className="min-w-0 flex-1">
+                    <div className="text-gray-900 dark:text-gray-100 font-medium">
+                      {status.status}
+                    </div>
+                    {status.description && (
+                      <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                        {status.description}
+                      </div>
+                    )}
+                  </div>
+              )}
+              <div className="flex shrink-0 flex-col items-end gap-3 self-start">
+                <div className="flex gap-3">
+                  <button type="button" title="Переместить вверх" aria-label={`Переместить ${status.status} вверх`}
+                    disabled={isSaving || draggedId !== null || editingId !== null || index === 0}
+                    onClick={() => moveStatus(status.id, -1)}
+                    className="rounded bg-gray-600 px-3 py-1.5 text-sm text-white hover:bg-gray-700 disabled:cursor-default disabled:opacity-40">↑</button>
+                  <button type="button" title="Переместить вниз" aria-label={`Переместить ${status.status} вниз`}
+                    disabled={isSaving || draggedId !== null || editingId !== null || index === statuses.length - 1}
+                    onClick={() => moveStatus(status.id, 1)}
+                    className="rounded bg-gray-600 px-3 py-1.5 text-sm text-white hover:bg-gray-700 disabled:cursor-default disabled:opacity-40">↓</button>
+                  {editingId === status.id ? (
+                    <>
+                      <button
                     onClick={handleSaveEdit}
                     disabled={isSaving}
                     className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-sm font-medium self-start"
@@ -299,20 +346,10 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
                   >
                     ✕
                   </button>
-                </>
-              ) : (
-                <>
-                  <div className="flex-1">
-                    <div className="text-gray-900 dark:text-gray-100 font-medium">
-                      {status.status}
-                    </div>
-                    {status.description && (
-                      <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                        {status.description}
-                      </div>
-                    )}
-                  </div>
-                  <button
+                    </>
+                  ) : (
+                    <>
+                      <button
                     onClick={() => handleEditStatus(status)}
                     disabled={isSaving}
                     className="px-3 py-1.5 bg-gray-600 hover:bg-gray-700 text-white rounded text-sm self-start"
@@ -328,8 +365,15 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
                   >
                     🗑️
                   </button>
-                </>
-              )}
+                    </>
+                  )}
+                </div>
+                <label className="flex max-w-48 cursor-pointer items-start gap-2 text-xs text-gray-600 dark:text-gray-300" onClick={event => event.stopPropagation()}>
+                <input type="checkbox" checked={Boolean(status.isHiddenByDefault)} disabled={isSaving}
+                  onChange={event => handleVisibilityChange(status, event.target.checked)} />
+                Скрыт по умолчанию на доске
+              </label>
+              </div>
             </div>
           ))}
         </div>
@@ -429,7 +473,7 @@ export default function ProjectStatusEditor({ projectId, initialStatuses, templa
       </div>
 
       <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-        💡 Перетаскивайте статусы мышкой для изменения порядка (слева направо: Бэклог → Готово)
+        💡 Перетаскивайте статус за точки или номер слева. Стрелки справа перемещают на одну позицию.
       </p>
     </div>
   );
