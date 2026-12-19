@@ -1,0 +1,162 @@
+[
+  {
+    "width": 1920,
+    "height": 1080,
+    "mode": 0,
+    "sectionHeight": 1080,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "mode": 1,
+    "sectionHeight": 1080,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "mode": 2,
+    "sectionHeight": 1080,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "mode": 3,
+    "sectionHeight": 1080,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "mode": 4,
+    "sectionHeight": 1080,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "mode": 0,
+    "sectionHeight": 900,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "mode": 1,
+    "sectionHeight": 900,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "mode": 2,
+    "sectionHeight": 900,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "mode": 3,
+    "sectionHeight": 900,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "mode": 4,
+    "sectionHeight": 900,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "mode": 0,
+    "sectionHeight": 768,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "mode": 1,
+    "sectionHeight": 768,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "mode": 2,
+    "sectionHeight": 768,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "mode": 3,
+    "sectionHeight": 768,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "mode": 4,
+    "sectionHeight": 768,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "mode": 0,
+    "sectionHeight": 844,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "mode": 1,
+    "sectionHeight": 844,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "mode": 2,
+    "sectionHeight": 844,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "mode": 3,
+    "sectionHeight": 844,
+    "internalScroll": false,
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "mode": 4,
+    "sectionHeight": 844,
+    "internalScroll": false,
+    "overflow": false
+  }
+]

@@ -2,6 +2,8 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import AuthModal from './AuthModal';
+import AgileMethodsSection from './AgileMethodsSection';
+import FeaturesSection from './FeaturesSection';
 const videoScenes = ['Поддержка', 'Закупки', 'Разработка'];
 const videoSources = ['/landing/scenario-support.mp4', '/landing/scenario-purchases.mp4', '/landing/scenario-development.mp4'];
 const videoGanttStart = 20;
@@ -84,11 +86,8 @@ export default function LandingPage() {
             <video id="landing-video" ref={videoRef} src={videoScene === null ? undefined : videoSources[videoScene]} className="landing-video" width="1100" height="586" muted playsInline preload="metadata" poster="/landing/video-poster.jpg" onLoadedMetadata={startLoadedVideo} onTimeUpdate={syncVideoPosition} onSeeked={syncVideoPosition} onPlay={() => setVideoPaused(false)} onPause={() => setVideoPaused(true)} onEnded={() => { playRequested.current = false; setVideoFinished(true); setVideoPaused(true); }}>Ваш браузер не поддерживает видео. <a href="/landing/crm1-kanban-v3.mp4">Скачать видео</a></video>
         </div></div>
     </div></section>
-    <section className="wrap features" id="tools"><div><h2>Канбан или Scrum?</h2><p>Начните с привычного ритма работы. Если заказы приходят каждый день, попробуйте канбан. Если команда выпускает обновления раз в две недели, соберите доску для спринта.</p></div><div>
-    <details open><summary>Канбан для потока заказов</summary><p>Заведите колонки «Заявка», «В работе», «На согласовании» и «Готово». Если на согласовании скопились заказы, сразу видно, кому пора напомнить о макетах.</p></details>
-    <details><summary>Scrum для работы спринтами</summary><p>Выберите цель спринта, например запуск оплаты на сайте. Перенесите нужные задачи из бэклога в спринт. На встрече пройдите по доске и обсудите, что мешает выпуску.</p></details>
-    <details><summary>А что такое Agile?</summary><p>Это подход к работе небольшими шагами. Покажите заказчику первую версию, соберите обратную связь и скорректируйте план. Начать можно с одной задачи и трёх колонок.</p></details></div></section>
-    <section className="wrap tools" id="features"><div><h3>Сроки и зависимости</h3><p>На диаграмме Ганта видно, какие работы можно вести параллельно и что задерживает запуск.</p></div><div><h3>Задачи и чек-листы</h3><p>Разделите заказ на этапы, назначьте ответственных и следите за прогрессом в основной карточке.</p></div><div><h3>Обсуждения и файлы</h3><p>Храните макет рядом с правками. Когда придёт время печати, команда найдёт согласованный файл в задаче.</p></div></section>
+    <AgileMethodsSection />
+    <FeaturesSection />
     <section className="end"><h2>Соберите команду в CRM1</h2><p>Начните с одного заказа. Добавьте коллег, распределите задачи и договоритесь о сроках.</p><Link className="btn" href="/?auth=register" scroll={false}>Зарегистрироваться</Link></section></main><footer className="wrap"><a href="https://rcc.msu.ru/"><img src="/landing/rcc-0.png" alt="НИВЦ"/><div><b>© 2026 НИВЦ МГУ</b><span>Научно-исследовательский вычислительный центр<br />МГУ имени М.В. Ломоносова</span></div></a><Link href="/?auth=login" scroll={false}>Войти</Link></footer>
 
     {showBackToTop && <button type="button" className="back-to-top" onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })} aria-label="Наверх страницы">
