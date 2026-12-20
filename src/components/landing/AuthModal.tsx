@@ -15,6 +15,7 @@ export default function AuthModal() {
   const isRegister = mode === 'register';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const pointerStartedOnBackdrop = useRef(false);
   const [isPending, startTransition] = useTransition();
   const [savedLogin, setSavedLogin] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -52,6 +53,12 @@ export default function AuthModal() {
       nextParams.delete('returnTo');
     }
     router.replace(nextParams.size ? `/?${nextParams}` : '/', { scroll: false });
+  }
+
+  function isBackdropClick(event: React.MouseEvent<HTMLDialogElement>) {
+    if (event.target !== event.currentTarget) return false;
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
   }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -115,10 +122,12 @@ export default function AuthModal() {
     aria-label={isRegister ? 'Регистрация' : 'Вход'}
     onCancel={event => { event.preventDefault(); changeMode(null); }}
     onClose={() => { if (mode) changeMode(null); }}
+    onPointerDown={event => { pointerStartedOnBackdrop.current = isBackdropClick(event); }}
+    onPointerCancel={() => { pointerStartedOnBackdrop.current = false; }}
     onClick={event => {
-      if (event.target !== event.currentTarget) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) changeMode(null);
+      const startedOnBackdrop = pointerStartedOnBackdrop.current;
+      pointerStartedOnBackdrop.current = false;
+      if (startedOnBackdrop && isBackdropClick(event)) changeMode(null);
     }}
   >
     <button className="auth-close" type="button" aria-label="Закрыть окно" disabled={isPending} onClick={() => changeMode(null)}>
