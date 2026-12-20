@@ -101,6 +101,20 @@ export default function StatusColumn({
   dependencies
 }: StatusColumnProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const containsSelectedTask = tasks.some(task => task.id === selectedTaskId);
+
+  useEffect(() => {
+    if (!selectedTaskId || !containsSelectedTask) return;
+    const container = scrollContainerRef.current;
+    const card = container?.querySelector(`[data-kanban-task-id="${selectedTaskId}"]`);
+    if (!container || !card) return;
+    const viewport = container.getBoundingClientRect();
+    const position = card.getBoundingClientRect();
+    if (position.top < viewport.top || position.bottom > viewport.bottom) {
+      container.scrollTo({ top: container.scrollTop + position.top - viewport.top - 12, behavior: 'smooth' });
+    }
+  }, [selectedTaskId, containsSelectedTask]);
+
   const [showScrollbar, setShowScrollbar] = useState(false);
   const [scrollbarHeight, setScrollbarHeight] = useState(0);
   const [scrollbarTop, setScrollbarTop] = useState(0);

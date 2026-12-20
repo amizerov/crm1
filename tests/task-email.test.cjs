@@ -12,11 +12,43 @@ function load(file, dependencies) {
   return exports;
 }
 
+test('HTML task mail includes task details, reply instructions, and an escaped task link', () => {
+  const { renderTaskEmail } = load('src/app/tasks/taskEmailTemplate.ts');
+  const html = renderTaskEmail({
+    taskId: 2254, taskName: 'Entrant migration', subject: 'New comment', message: 'Fallback',
+    taskUrl: 'https://crm.example.invalid/tasks/edit/2254?from=email&tab=actions',
+    details: { projectName: 'Project', creatorName: 'Creator', executorName: 'Executor', commentAuthorName: 'Comment author', comment: 'First paragraph\n\nSecond line\nThird line' },
+  });
+  assert.match(html, /Задача \(2254\): Entrant migration/);
+  assert.match(html, /Постановщик/);
+  assert.match(html, /Исполнитель/);
+  assert.match(html, /Creator/);
+  assert.match(html, /Executor/);
+  assert.match(html, /Second line<br>Third line/);
+  assert.match(html, /На это письмо отвечать не нужно/);
+  assert.match(html, /href="https:\/\/crm\.example\.invalid\/tasks\/edit\/2254\?from=email&amp;tab=actions"/);
+  assert.doesNotMatch(html, /Автор проекта/);
+});
+
+test('HTML task mail treats task names, people, and comments as text and rejects unsafe link protocols', () => {
+  const { renderTaskEmail } = load('src/app/tasks/taskEmailTemplate.ts');
+  const injection = '<img src=x onerror="alert(1)"><script>bad()</script>&';
+  const html = renderTaskEmail({
+    taskId: 7, taskName: injection, subject: injection, message: injection, taskUrl: 'javascript:alert(1)',
+    details: { projectName: injection, creatorName: injection, executorName: injection, commentAuthorName: injection, senderName: injection, comment: injection },
+  });
+  assert.doesNotMatch(html, /<img\b|<script\b|href="javascript:/i);
+  assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+  assert.match(html, /&lt;script&gt;bad\(\)&lt;\/script&gt;&amp;/);
+});
+
 test('only an actual status change emails eligible recipients once per address', async () => {
   const jobs = [];
   const sent = [];
   const { notifyTaskStatusChange } = load('src/app/tasks/taskEmail.ts', {
     './taskAccess': load('src/app/tasks/taskAccess.ts'),
+    './taskEmailTemplate': load('src/app/tasks/taskEmailTemplate.ts'),
+    '@/lib/taskLinks': load('src/lib/taskLinks.ts'),
     'next/server': { after: job => jobs.push(job) },
     '@/db/connect': { query: async (sql, params) => {
       if (sql.includes('OBJECT_ID')) return [{ tableId: 1 }];

@@ -26,7 +26,7 @@ function readPreferences(key: string): Preferences {
   }
 }
 
-export function useKanbanColumns(userId: number, projectId: number, statuses: StatusTask[]) {
+export function useKanbanColumns(userId: number, projectId: number, statuses: StatusTask[], selectedStatusId?: number) {
   const key = `kanbanColumns:${userId}:${projectId}`;
   const [stored, setStored] = useState<{ key: string; preferences: Preferences }>();
   const preferences = stored?.key === key ? stored.preferences : initial;
@@ -53,8 +53,8 @@ export function useKanbanColumns(userId: number, projectId: number, statuses: St
   }, [statuses, preferences]);
 
   const columns = useMemo(() => ordered.filter(column =>
-    (!column.hidden || preferences.showHidden)
-  ), [ordered, preferences.showHidden]);
+    (!column.hidden || preferences.showHidden || column.id === selectedStatusId)
+  ), [ordered, preferences.showHidden, selectedStatusId]);
 
   function save(next: Preferences) {
     setStored({ key, preferences: next });

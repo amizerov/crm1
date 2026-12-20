@@ -7,6 +7,7 @@ import SubtaskProgress, { type SubtaskCounts } from './SubtaskProgress';
 import DeadlineDate from './DeadlineDate';
 import PriorityFire from './PriorityFire';
 import TaskDatePicker from './TaskDatePicker';
+import MoveTaskToRootButton from './MoveTaskToRootButton';
 import { formatLongTaskDate } from '../taskDates';
 import TiptapEditor from '../project/components/TiptapEditor';
 
@@ -85,6 +86,7 @@ interface TaskDetailsTabProps {
   isCompleted: boolean;
   onFormDataChange: (formData: any) => void;
   onDescriptionUpdate: (description: string) => void;
+  onMovedToRoot: () => void | Promise<void>;
 }
 
 export default function TaskDetailsTab({
@@ -100,7 +102,8 @@ export default function TaskDetailsTab({
   today,
   isCompleted,
   onFormDataChange,
-  onDescriptionUpdate
+  onDescriptionUpdate,
+  onMovedToRoot
 }: TaskDetailsTabProps) {
   const [isDescriptionModalOpen, setIsDescriptionModalOpen] = useState(false);
   const [modalContent, setModalContent] = useState('');
@@ -324,11 +327,12 @@ export default function TaskDetailsTab({
 
                 {/* Родительская задача */}
                 {task.parentId && (
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Родитель:</span>
                     <span className="text-slate-700 dark:text-slate-300">
                       #{task.parentId}
                     </span>
+                    <MoveTaskToRootButton taskId={task.id} parentId={task.parentId} onMoved={onMovedToRoot} />
                   </div>
                 )}
               </div>

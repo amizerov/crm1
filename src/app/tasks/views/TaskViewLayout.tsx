@@ -18,7 +18,7 @@ import ProjectView from './project/ProjectView';
 import Discussion from './project/components/Discussion';
 import type { TaskViewMode } from '../types';
 import { createProjectStatus, type StatusTask } from '@/app/projects/actions/statusActions';
-import { filterTasksByEmployees } from '@/lib/taskFilters';
+import { filterKanbanTasks, filterTasksByEmployees } from '@/lib/taskFilters';
 import { notify } from '@/lib/notifications';
 import { useKanbanColumns } from './desk/useKanbanColumns';
 import ColumnOptionsMenu, { BoardOptionsMenu } from './desk/components/ColumnOptionsMenu';
@@ -60,6 +60,7 @@ interface UserCompany {
 }
 
 interface TaskViewLayoutProps {
+  initialTaskId?: number;
   helpContent: string;
   currentUserName: string;
   currentEmployeeIds: number[];
@@ -71,6 +72,7 @@ interface TaskViewLayoutProps {
 }
 
 export default function TaskViewLayout({ 
+  initialTaskId,
   helpContent,
   currentUserName,
   currentEmployeeIds,
@@ -114,6 +116,7 @@ export default function TaskViewLayout({
   const [kanbanParentId, setKanbanParentId] = useState<number>();
   const [isPending, startTransition] = useTransition();
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
+  const initializedContext = useRef<string | undefined>(undefined);
   
   // Состояние UI
   const [currentView, setCurrentView] = useState<TaskViewMode>('desk'); // ✅ Канбан по умолчанию
@@ -173,7 +176,7 @@ export default function TaskViewLayout({
   const canManageProject = projectManagement?.id === selectedProjectId && projectManagement.allowed;
   const projectRoleLabel = !projectAvailable ? 'Проект не выбран'
     : projectManagement?.id === selectedProjectId ? projectManagement.roleLabel : 'Загрузка роли…';
-  const kanbanColumns = useKanbanColumns(currentUserId, selectedProjectId, currentStatuses);
+  const kanbanColumns = useKanbanColumns(currentUserId, selectedProjectId, currentStatuses, selectedTask?.statusId);
   const addColumn = async (name: string) => {
     if (!projectAvailable || !canManageProject || kanbanColumns.locked) return false;
 
@@ -233,89 +236,111 @@ export default function TaskViewLayout({
     }
     return counts;
   }, [completedStatuses, projectTasks]);
-  const kanbanTasks = useMemo(() => {
-    const scoped = boardParentId || !onlyMyTasks
-      ? projectTasks.filter(task => (task.parentId || undefined) === boardParentId)
-      : projectTasks;
-    return onlyMyTasks
-      ? filterTasksByEmployees(scoped, currentEmployeeIds)
-      : scoped;
-  }, [boardParentId, projectTasks, onlyMyTasks, currentEmployeeIds]);
+  const kanbanTasks = useMemo(() => filterKanbanTasks(
+    projectTasks, boardParentId, onlyMyTasks ? currentEmployeeIds : undefined,
+  ), [boardParentId, projectTasks, onlyMyTasks, currentEmployeeIds]);
 
   const openSubtaskBoard = (parentId?: number) => {
     setKanbanParentId(parentId);
     setSelectedTask(null);
   };
 
-  // Инициализация из localStorage (только один раз)
+  const loadDataForProject = useCallback(async (projectId: number) => {
+    setCurrentStatuses(await getTaskStatuses(projectId));
+  }, []);
+
+  const loadDataForCompany = useCallback(async (companyId: number, savedProjectId?: string | null, isCurrent: () => boolean = () => true) => {
+    const companyProjects = companyId ? await getProjectsByCompanyForFilter(companyId) : [];
+    const project = companyProjects.find(item => item.id === Number(savedProjectId)) ?? companyProjects[0];
+    const [newTasks, statuses] = project ? await Promise.all([
+      getTasks(undefined, companyId),
+      getTaskStatuses(project.id),
+    ]) : [[], []];
+    if (!isCurrent()) return;
+    setProjects(companyProjects);
+    setAllTasks(newTasks);
+    setCurrentStatuses(statuses);
+    setSelectedProjectId(project?.id ?? 0);
+  }, []);
+
+  const handleOpenInboxTask = useCallback(async (taskId: number, isCurrent: () => boolean = () => true) => {
+    // Ссылка и входящие открывают задачу независимо от сохранённых фильтров.
+    const availableTasks = Array.from(new Map((await getAllTasks()).map(item => [item.id, item])).values());
+    const task = availableTasks.find(item => item.id === taskId);
+    if (!task?.projectId) throw new Error('Задача не найдена или нет доступа к её проекту');
+    const companyId = task.companyId || 0;
+    const projectId = task.projectId;
+    const [companyProjects, projectStatuses] = await Promise.all([
+      companyId ? getProjectsByCompanyForFilter(companyId) : Promise.resolve([]),
+      getTaskStatuses(projectId),
+    ]);
+    if (!companyProjects.some(project => project.id === projectId)) {
+      throw new Error('Проект больше недоступен');
+    }
+    if (!isCurrent()) return;
+    setAllTasks(availableTasks.filter(item => item.companyId === companyId));
+    setProjects(companyProjects);
+    setCurrentStatuses(projectStatuses);
+    setSelectedCompanyId(companyId);
+    setSelectedProjectId(projectId);
+    setOnlyMyTasks(false);
+    setCurrentView('desk');
+    setKanbanParentId(task.parentId || undefined);
+    setSelectedTask(task);
+    localStorage.setItem('selectedCompanyId', String(companyId));
+    localStorage.setItem('selectedProjectId', String(projectId));
+    localStorage.setItem(`onlyMyTasks:${currentUserId}`, 'false');
+    localStorage.setItem('taskView', 'desk');
+  }, [currentUserId]);
+
+  // Задача из ссылки имеет приоритет перед сохранённым видом и фильтрами.
   useEffect(() => {
+    const context = JSON.stringify([currentUserId, initialTaskId, userCompanies.map(company => company.id)]);
+    // Обновление серверных данных не должно заново открывать уже закрытую задачу.
+    if (initializedContext.current === context) return;
+    let active = true;
+    let loaded = false;
     const initializeFromStorage = async () => {
-      // Восстанавливаем UI состояние
-      const savedView = localStorage.getItem('taskView') as TaskViewMode;
       const savedLeftPanelVisible = localStorage.getItem('leftPanelVisible');
-      setOnlyMyTasks(localStorage.getItem(`onlyMyTasks:${currentUserId}`) === 'true');
-      
-      if (savedView && ['list', 'desk', 'gantt', 'inbox', 'project', 'discussion'].includes(savedView)) {
-        setCurrentView(savedView);
-      }
       if (savedLeftPanelVisible !== null) {
         setIsLeftPanelVisible(savedLeftPanelVisible === 'true');
       }
-
-      // Восстанавливаем фильтры или используем первую компанию
-      const savedCompanyId = localStorage.getItem('selectedCompanyId');
-      const savedProjectId = localStorage.getItem('selectedProjectId');
-      
-      // По умолчанию используем первую компанию
-      let companyIdToLoad = initialCompanyId;
-      
-      if (savedCompanyId) {
-        const companyId = parseInt(savedCompanyId);
-        // Используем сохранённую компанию только если она существует
-        // (игнорируем 0 = "Все компании", так как при первой загрузке нужна конкретная компания)
-        if (companyId > 0 && userCompanies.some(c => c.id === companyId)) {
-          companyIdToLoad = companyId;
+      setIsInitialLoading(true);
+      setSelectedTask(null);
+      setKanbanParentId(undefined);
+      try {
+        if (initialTaskId) {
+          try {
+            await handleOpenInboxTask(initialTaskId, () => active);
+            loaded = true;
+            return;
+          } catch (error) {
+            if (active) notify(error instanceof Error ? error.message : 'Не удалось открыть задачу');
+          }
+        }
+        if (!active) return;
+        const savedView = localStorage.getItem('taskView') as TaskViewMode;
+        if (savedView && ['list', 'desk', 'gantt', 'inbox', 'project', 'discussion'].includes(savedView)) {
+          setCurrentView(savedView);
+        }
+        setOnlyMyTasks(localStorage.getItem(`onlyMyTasks:${currentUserId}`) === 'true');
+        const savedCompanyId = Number(localStorage.getItem('selectedCompanyId'));
+        const companyId = userCompanies.some(company => company.id === savedCompanyId) ? savedCompanyId : initialCompanyId;
+        setSelectedCompanyId(companyId);
+        await loadDataForCompany(companyId, localStorage.getItem('selectedProjectId'), () => active);
+        loaded = true;
+      } catch {
+        if (active) notify('Не удалось загрузить задачи');
+      } finally {
+        if (active) {
+          if (loaded) initializedContext.current = context;
+          setIsInitialLoading(false);
         }
       }
-      
-      // Устанавливаем компанию в state если она изменилась
-      if (companyIdToLoad !== selectedCompanyId) {
-        setSelectedCompanyId(companyIdToLoad);
-      }
-      
-      // Загружаем данные для компании (первой или сохранённой)
-      try {
-        await loadDataForCompany(companyIdToLoad, savedProjectId);
-      } catch {
-        notify('Не удалось загрузить задачи');
-      } finally {
-        setIsInitialLoading(false);
-      }
     };
-
     initializeFromStorage();
-  }, [userCompanies]);
-
-  const loadDataForCompany = async (companyId: number, savedProjectId?: string | null) => {
-    const companyProjects = companyId ? await getProjectsByCompanyForFilter(companyId) : [];
-    setProjects(companyProjects);
-    if (companyProjects.length === 0) {
-      setSelectedProjectId(0);
-      setAllTasks([]);
-      setCurrentStatuses([]);
-      return;
-    }
-
-    const newTasks = await getTasks(undefined, companyId);
-    setAllTasks(newTasks);
-    const project = companyProjects.find(item => item.id === Number(savedProjectId)) ?? companyProjects[0];
-    await loadDataForProject(project.id);
-    setSelectedProjectId(project.id);
-  };
-
-  const loadDataForProject = async (projectId: number) => {
-    setCurrentStatuses(await getTaskStatuses(projectId));
-  };
+    return () => { active = false; };
+  }, [initialTaskId, currentUserId, initialCompanyId, userCompanies, handleOpenInboxTask, loadDataForCompany]);
 
   // Обработчики изменений (БЕЗ перерисовки всего компонента)
   const handleViewChange = (view: TaskViewMode) => {
@@ -395,35 +420,6 @@ export default function TaskViewLayout({
   };
 
   const handleTaskClick = (task: Task) => {
-    setSelectedTask(task);
-  };
-
-  const handleOpenInboxTask = async (taskId: number) => {
-    // Load accessible tasks independently of the current company/project filters.
-    const availableTasks = Array.from(new Map((await getAllTasks()).map(item => [item.id, item])).values());
-    const task = availableTasks.find(item => item.id === taskId);
-    if (!task?.projectId) throw new Error('Задача не найдена в доступном проекте');
-    const companyId = task.companyId || 0;
-    const projectId = task.projectId || 0;
-    const [companyProjects, projectStatuses] = await Promise.all([
-      companyId ? getProjectsByCompanyForFilter(companyId) : Promise.resolve([]),
-      getTaskStatuses(projectId || undefined),
-    ]);
-    if (!companyProjects.some(project => project.id === projectId)) {
-      throw new Error('Проект больше недоступен');
-    }
-    const companyTasks = companyId ? availableTasks.filter(item => item.companyId === companyId) : availableTasks;
-    setAllTasks(companyTasks);
-    setProjects(companyProjects);
-    setCurrentStatuses(projectStatuses);
-    setSelectedCompanyId(companyId);
-    setSelectedProjectId(projectId);
-    setOnlyMyTasks(false);
-    localStorage.setItem('selectedCompanyId', String(companyId));
-    localStorage.setItem('selectedProjectId', String(projectId));
-    localStorage.setItem(`onlyMyTasks:${currentUserId}`, 'false');
-    handleViewChange('desk');
-    setKanbanParentId(task.parentId || undefined);
     setSelectedTask(task);
   };
 
@@ -625,6 +621,11 @@ export default function TaskViewLayout({
           onTaskUpdated={handleRefreshTasks}
           onDescriptionSaved={handleDescriptionSaved}
           onTaskDeleted={handleTaskDeleted}
+          onMovedToRoot={taskId => {
+            setKanbanParentId(undefined);
+            setAllTasks(previous => previous.map(task => task.id === taskId ? { ...task, parentId: undefined } : task));
+            setSelectedTask(previous => previous?.id === taskId ? { ...previous, parentId: undefined } : previous);
+          }}
         />
       )}
     </div>

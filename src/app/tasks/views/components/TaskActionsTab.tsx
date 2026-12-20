@@ -2,9 +2,10 @@
 
 import { useConfirmation } from '@/components/ConfirmationProvider';
 import { useState, useTransition, useEffect } from 'react';
-import { addTaskAction, updateTaskAction, deleteTaskAction, TaskAction } from '../../actions/taskActions';
+import { addTaskAction, getTaskActions, updateTaskAction, deleteTaskAction, TaskAction } from '../../actions/taskActions';
 import { ChecklistItem } from '../../actions/taskChecklist';
 import TaskChecklist from './TaskChecklist';
+import TaskCommentSendButton from './TaskCommentSendButton';
 
 interface TaskActionsTabProps {
   taskId: number;
@@ -24,6 +25,7 @@ export default function TaskActionsTab({
   const [actions, setActions] = useState<TaskAction[]>(initialActions);
   const [checklist, setChecklist] = useState<ChecklistItem[]>(initialChecklist);
   const [newComment, setNewComment] = useState('');
+  const [sendingComment, setSendingComment] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
   const [isPending, startTransition] = useTransition();
@@ -39,7 +41,7 @@ export default function TaskActionsTab({
   }, [initialChecklist]);
 
   const handleAddComment = () => {
-    if (!newComment.trim()) return;
+    if (!newComment.trim() || isPending || sendingComment) return;
 
     // Оптимистичное обновление: добавляем комментарий сразу в UI
     const optimisticAction: TaskAction = {
@@ -210,7 +212,7 @@ export default function TaskActionsTab({
                 transition-all
               "
               rows={3}
-              disabled={isPending}
+              disabled={isPending || sendingComment}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                   handleAddComment();
@@ -218,44 +220,51 @@ export default function TaskActionsTab({
               }}
             />
             {newComment.trim() && (
-              <div className="flex gap-2 mt-2">
-                <button
-                  onClick={handleAddComment}
-                  disabled={isPending}
-                  className="
-                    px-4 py-1.5
-                    text-sm font-medium
-                    bg-blue-600 hover:bg-blue-700
-                    disabled:bg-blue-400 disabled:cursor-not-allowed
-                    text-white
-                    rounded
-                    transition-colors
-                    cursor-pointer
-                  "
-                >
-                  {isPending ? 'Отправка...' : 'Отправить'}
-                </button>
-                <button
-                  onClick={() => setNewComment('')}
-                  disabled={isPending}
-                  className="
-                    px-4 py-1.5
-                    text-sm font-medium
-                    text-gray-700 dark:text-gray-300
-                    hover:bg-gray-100 dark:hover:bg-gray-600
-                    rounded
-                    transition-colors
-                    cursor-pointer
-                  "
-                >
-                  Отмена
-                </button>
-              </div>
-            )}
-            {newComment.trim() && (
-              <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Нажмите Ctrl+Enter для отправки
-              </div>
+              <>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <TaskCommentSendButton key={taskId} taskId={taskId} comment={newComment} disabled={isPending}
+                    onSendingChange={setSendingComment}
+                    onSent={async () => {
+                      setNewComment('');
+                      if (onActionsUpdate) await onActionsUpdate();
+                      else setActions(await getTaskActions(taskId));
+                    }} />
+                  <button
+                    onClick={handleAddComment}
+                    disabled={isPending || sendingComment || !newComment.trim()}
+                    className="
+                      px-4 py-1.5
+                      text-sm font-medium
+                      bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600
+                      disabled:opacity-50 disabled:cursor-not-allowed
+                      text-gray-700 dark:text-gray-200
+                      rounded
+                      transition-colors
+                      cursor-pointer
+                    "
+                  >
+                    {isPending ? 'Сохранение...' : 'Сохранить без письма'}
+                  </button>
+                  <button
+                    onClick={() => setNewComment('')}
+                    disabled={isPending || sendingComment || !newComment.trim()}
+                    className="
+                      px-4 py-1.5
+                      text-sm font-medium
+                      text-gray-700 dark:text-gray-300
+                      hover:bg-gray-100 dark:hover:bg-gray-600
+                      rounded
+                      transition-colors
+                      cursor-pointer
+                    "
+                  >
+                    Отмена
+                  </button>
+                </div>
+                <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                  Ctrl+Enter — сохранить без письма
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -278,7 +287,7 @@ export default function TaskActionsTab({
             return (
               <div
                 key={action.id}
-                className="flex gap-2 items-start group"
+                className="flex gap-2 items-start group/comment"
               >
                 {/* Аватар */}
                 <div className="w-8 h-8 rounded-full bg-gray-400 dark:bg-gray-600 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
@@ -359,37 +368,38 @@ export default function TaskActionsTab({
                       <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
                         {action.description}
                       </p>
-                      
-                      {/* Кнопки действий - показываются при наведении */}
-                      {isOwnComment && !isProcessing && (
-                        <div className="flex gap-2 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button
-                            onClick={() => handleStartEdit(action)}
-                            className="
-                              text-xs
-                              text-gray-500 hover:text-gray-700
-                              dark:text-gray-400 dark:hover:text-gray-200
-                              transition-colors
-                              cursor-pointer
-                            "
-                          >
-                            Изменить
-                          </button>
-                          <span className="text-gray-300 dark:text-gray-600">•</span>
-                          <button
-                            onClick={() => handleDelete(action.id)}
-                            className="
-                              text-xs
-                              text-gray-500 hover:text-red-600
-                              dark:text-gray-400 dark:hover:text-red-400
-                              transition-colors
-                              cursor-pointer
-                            "
-                          >
-                            Удалить
-                          </button>
-                        </div>
-                      )}
+                      <div className="mt-2 opacity-0 pointer-events-none transition-opacity group-hover/comment:opacity-100 group-hover/comment:pointer-events-auto group-focus-within/comment:opacity-100 group-focus-within/comment:pointer-events-auto">
+                        <TaskCommentSendButton taskId={taskId} actionId={action.id} comment={action.description}
+                          compact disabled={isProcessing || isPending || sendingComment}>
+                          {isOwnComment && !isProcessing && <>
+                            <button
+                              onClick={() => handleStartEdit(action)}
+                              className="
+                                text-xs
+                                text-gray-500 hover:text-gray-700
+                                dark:text-gray-400 dark:hover:text-gray-200
+                                transition-colors
+                                cursor-pointer
+                              "
+                            >
+                              Изменить
+                            </button>
+                            <span className="text-gray-300 dark:text-gray-600">•</span>
+                            <button
+                              onClick={() => handleDelete(action.id)}
+                              className="
+                                text-xs
+                                text-gray-500 hover:text-red-600
+                                dark:text-gray-400 dark:hover:text-red-400
+                                transition-colors
+                                cursor-pointer
+                              "
+                            >
+                              Удалить
+                            </button>
+                          </>}
+                        </TaskCommentSendButton>
+                      </div>
                       
                       {isProcessing && (
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-2">

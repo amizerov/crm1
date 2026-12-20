@@ -2,6 +2,8 @@ import { after } from 'next/server';
 import { query } from '@/db/connect';
 import { sendEmail } from '@/lib/email';
 import { taskAccessCondition as taskEmailAccess } from './taskAccess';
+import { renderTaskEmail, type TaskCommentEmailDetails } from './taskEmailTemplate';
+import { taskBoardPath } from '@/lib/taskLinks';
 
 export { taskEmailAccess };
 
@@ -26,7 +28,7 @@ export async function getTaskEmailRecipients(taskId: number, actorId: number): P
       AND ${taskEmailAccess('u.id')} AND ${deliverableTaskEmail}`, { taskId, actorId });
 }
 
-export async function deliverTaskEmail(recipients: TaskEmailRecipient[], taskId: number, subject: string, message: string) {
+export async function deliverTaskEmail(recipients: TaskEmailRecipient[], taskId: number, subject: string, message: string, details?: TaskCommentEmailDetails) {
   const addresses = new Map<string, string>();
   for (const recipient of recipients) {
     const email = recipient.email.trim();
@@ -36,9 +38,11 @@ export async function deliverTaskEmail(recipients: TaskEmailRecipient[], taskId:
   }
   const taskName = recipients[0]?.taskName || '';
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
-  const link = baseUrl ? `\n\nОткрыть задачу: ${baseUrl}/tasks/edit/${taskId}` : '';
+  const taskUrl = baseUrl ? `${baseUrl}${taskBoardPath(taskId)}` : undefined;
+  const link = taskUrl ? `\n\nОткрыть задачу: ${taskUrl}` : '';
+  const html = renderTaskEmail({ taskId, taskName, subject, message, taskUrl, details });
   const results = await Promise.allSettled(Array.from(addresses.values(), email =>
-    sendEmail(email, `[TMS] Задача №${taskId}: ${subject}`, '', `${taskName}\n\n${message}${link}`)
+    sendEmail(email, `[TMS] Задача №${taskId}: ${subject}`, html, `Задача (${taskId}): ${taskName}\n\n${message}${link}`)
   ));
   const sent = results.filter(result => result.status === 'fulfilled' && result.value.success).length;
   return { sent, failed: results.length - sent };

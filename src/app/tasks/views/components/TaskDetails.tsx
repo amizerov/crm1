@@ -60,6 +60,7 @@ interface TaskDetailsPanelProps {
   onTaskUpdated?: () => void;
   onDescriptionSaved: (taskId: number, description: string) => void;
   onTaskDeleted?: (taskId: number) => void;
+  onMovedToRoot?: (taskId: number) => void;
   subtaskCounts?: SubtaskCounts;
   onOpenSubtasks?: () => void;
   today: number;
@@ -67,7 +68,7 @@ interface TaskDetailsPanelProps {
   dependencyPanel: Omit<TaskDependenciesTabProps, 'taskId'>;
 }
 
-export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, subtaskCounts, onOpenSubtasks, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
+export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, onMovedToRoot, subtaskCounts, onOpenSubtasks, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
   const requestConfirmation = useConfirmation();
 
 
@@ -624,6 +625,11 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
             today={today}
             isCompleted={completedStatuses.has(task.statusId)}
             onFormDataChange={setFormData}
+            onMovedToRoot={async () => {
+              setTask(previous => ({ ...previous, parentId: undefined }));
+              onMovedToRoot?.(task.id);
+              await onTaskUpdated?.();
+            }}
             onDescriptionUpdate={description => {
               setTask(previous => previous.id === task.id ? { ...previous, description } : previous);
               onDescriptionSaved(task.id, description);

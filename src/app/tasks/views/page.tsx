@@ -7,16 +7,20 @@ import TaskViewLayout from './TaskViewLayout';
 import Link from 'next/link';
 import { readFile } from 'fs/promises';
 import path from 'path';
+import { parseTaskId, taskBoardPath } from '@/lib/taskLinks';
 
 export const metadata = {
   title: 'Задачи - TMS, RCC',
   description: 'Управление задачами',
 };
 
-export default async function TasksPage() {
+export default async function TasksPage({ searchParams }: {
+  searchParams: Promise<{ task?: string | string[] }>;
+}) {
+  const initialTaskId = parseTaskId((await searchParams).task);
   const currentUser = await getCurrentUser();
   if (!currentUser) {
-    redirect('/login');
+    redirect(initialTaskId ? `/login?returnTo=${encodeURIComponent(taskBoardPath(initialTaskId))}` : '/login');
   }
 
   // Проверяем наличие необходимых данных
@@ -126,6 +130,7 @@ export default async function TasksPage() {
 
   return (
     <TaskViewLayout
+      initialTaskId={initialTaskId}
       helpContent={helpContent}
       userCompanies={userCompanies}
       currentUserId={currentUser.id}

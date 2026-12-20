@@ -13,7 +13,7 @@ function board(saved){
  let stored;
  const storage=new Map([['kanbanColumns:7:42',JSON.stringify(saved)]]);
  const api=load('src/app/tasks/views/desk/useKanbanColumns.ts',{react:{useState:()=>[stored,value=>{stored=value}],useMemo:fn=>fn(),useEffect:fn=>fn()}},{localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)}});
- return {render:(user=7,project=42,rows=statuses)=>api.useKanbanColumns(user,project,rows),storage};
+ return {render:(user=7,project=42,rows=statuses,selectedStatusId)=>api.useKanbanColumns(user,project,rows,selectedStatusId),storage};
 }
 test('visibility uses flag regardless of status name and ignores legacy hidden overrides',()=>{
  const b=board({hidden:{1:true,3:false}});b.render();const result=b.render();
@@ -26,6 +26,15 @@ test('show hidden persists per user/project, reveals flagged columns without ext
  assert.equal(result.showHidden,true);assert.equal(result.columns.length,3);
  assert.equal(JSON.parse(b.storage.get('kanbanColumns:7:42')).showHidden,true);
  assert.equal(b.render(8,42).showHidden,false);assert.equal(b.render(7,43).showHidden,false);
+});
+
+test('opening a task temporarily reveals its hidden column without changing preferences',()=>{
+ const b=board({showHidden:false});b.render();
+ const result=b.render(7,42,statuses,3);
+ assert.deepEqual(Array.from(result.columns,c=>c.id),[1,2,3]);
+ assert.equal(result.showHidden,false);
+ assert.equal(JSON.parse(b.storage.get('kanbanColumns:7:42')).showHidden,false);
+ assert.deepEqual(Array.from(b.render().columns,c=>c.id),[1,2]);
 });
 function actions(mutation){return load('src/app/projects/actions/statusActions.ts',{
  '@/lib/projectPermissions':{requireProjectPermission:async(id,permission)=>{assert.equal(id,42);assert.equal(permission,'manage');return 7},projectMutationQuery:mutation},
