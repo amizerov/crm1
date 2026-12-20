@@ -324,20 +324,22 @@ export default function TaskDetailsTab({
                     ) : 'Не указан'}
                   </span>
                 </div>
-
-                {/* Родительская задача */}
-                {task.parentId && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-slate-500 dark:text-slate-400 w-28 flex-shrink-0">Родитель:</span>
-                    <span className="text-slate-700 dark:text-slate-300">
-                      #{task.parentId}
-                    </span>
-                    <MoveTaskToRootButton taskId={task.id} parentId={task.parentId} onMoved={onMovedToRoot} />
-                  </div>
-                )}
               </div>
 
-              {subtaskControls}
+              {(Boolean(task.parentId) || subtaskControls) && (
+                <div className="flex flex-col items-start gap-2 @min-[27rem]:items-end">
+                  {task.parentId ? (
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="text-slate-500 dark:text-slate-400">Родитель:</span>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        #{task.parentId}
+                      </span>
+                      <MoveTaskToRootButton taskId={task.id} parentId={task.parentId} onMoved={onMovedToRoot} />
+                    </div>
+                  ) : null}
+                  {subtaskControls}
+                </div>
+              )}
             </div>
 
           </div>
