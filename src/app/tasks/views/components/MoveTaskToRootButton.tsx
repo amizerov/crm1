@@ -10,9 +10,10 @@ export default function MoveTaskToRootButton({ taskId, parentId, onMoved }: {
   onMoved: () => void | Promise<void>;
 }) {
   const [pending, startTransition] = useTransition();
+  const label = pending ? 'Перенос…' : 'Перенести подзадачу на главную доску проекта как самостоятельную задачу';
   return <button type="button" disabled={pending}
-    title={pending ? 'Перенос…' : 'На верхний уровень'}
-    aria-label={pending ? 'Перенос…' : 'На верхний уровень'}
+    title={label}
+    aria-label={label}
     aria-busy={pending}
     className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded border border-blue-200 text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-gray-700"
     onClick={() => startTransition(async () => {
