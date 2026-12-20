@@ -113,6 +113,7 @@ export default function TaskViewLayout({
 
   const [projects, setProjects] = useState<{ id: number; projectName: string }[]>([]);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [initialPanelTab, setInitialPanelTab] = useState<'details' | 'actions'>('details');
   const [kanbanParentId, setKanbanParentId] = useState<number>();
   const [isPending, startTransition] = useTransition();
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
@@ -263,7 +264,10 @@ export default function TaskViewLayout({
     setSelectedProjectId(project?.id ?? 0);
   }, []);
 
-  const handleOpenInboxTask = useCallback(async (taskId: number, isCurrent: () => boolean = () => true) => {
+  const handleOpenInboxTask = useCallback(async (taskId: number, {
+    isCurrent = () => true,
+    initialTab = 'details',
+  }: { isCurrent?: () => boolean; initialTab?: 'details' | 'actions' } = {}) => {
     // Ссылка и входящие открывают задачу независимо от сохранённых фильтров.
     const availableTasks = Array.from(new Map((await getAllTasks()).map(item => [item.id, item])).values());
     const task = availableTasks.find(item => item.id === taskId);
@@ -286,6 +290,7 @@ export default function TaskViewLayout({
     setOnlyMyTasks(false);
     setCurrentView('desk');
     setKanbanParentId(task.parentId || undefined);
+    setInitialPanelTab(initialTab);
     setSelectedTask(task);
     localStorage.setItem('selectedCompanyId', String(companyId));
     localStorage.setItem('selectedProjectId', String(projectId));
@@ -311,7 +316,7 @@ export default function TaskViewLayout({
       try {
         if (initialTaskId) {
           try {
-            await handleOpenInboxTask(initialTaskId, () => active);
+            await handleOpenInboxTask(initialTaskId, { isCurrent: () => active, initialTab: 'actions' });
             loaded = true;
             return;
           } catch (error) {
@@ -420,6 +425,7 @@ export default function TaskViewLayout({
   };
 
   const handleTaskClick = (task: Task) => {
+    setInitialPanelTab('details');
     setSelectedTask(task);
   };
 
@@ -600,6 +606,7 @@ export default function TaskViewLayout({
       {projectAvailable && selectedTask && (
         <TaskDetails 
           task={selectedTask}
+          initialTab={initialPanelTab}
           currentUserId={currentUserId}
           subtaskCounts={subtaskCounts.get(selectedTask.id)}
           today={today}
@@ -613,7 +620,7 @@ export default function TaskViewLayout({
               const task = projectTasks.find(item => item.id === id);
               if (!task) return;
               if (currentView === 'desk') setKanbanParentId(task.parentId || undefined);
-              setSelectedTask(task);
+              handleTaskClick(task);
             },
           }}
           onOpenSubtasks={currentView === 'desk' ? () => openSubtaskBoard(selectedTask.id) : undefined}

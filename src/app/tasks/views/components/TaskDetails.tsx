@@ -56,6 +56,7 @@ interface Task {
 
 interface TaskDetailsPanelProps {
   task: Task;
+  initialTab?: TabType;
   currentUserId: number;
   onClose: () => void;
   onTaskUpdated?: () => void;
@@ -69,7 +70,7 @@ interface TaskDetailsPanelProps {
   dependencyPanel: Omit<TaskDependenciesTabProps, 'taskId'>;
 }
 
-export default function TaskDetailsPanel({ task: initialTask, currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, onMovedToRoot, subtaskCounts, onOpenSubtasks, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
+export default function TaskDetailsPanel({ task: initialTask, initialTab = 'details', currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, onMovedToRoot, subtaskCounts, onOpenSubtasks, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
   const requestConfirmation = useConfirmation();
 
 
@@ -94,7 +95,7 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   }, [initialTask]);
   
   // Состояние табов
-  const [activeTab, setActiveTab] = useState<TabType>('details');
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [documentCount, setDocumentCount] = useState<{ taskId: number; count: number } | null>(null);
 
   useEffect(() => {
