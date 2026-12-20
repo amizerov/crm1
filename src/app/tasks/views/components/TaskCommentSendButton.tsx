@@ -4,10 +4,11 @@ import { useEffect, useId, useRef, useState, useTransition, type ReactNode } fro
 import { notify } from '@/lib/notifications';
 import { getTaskCommentRecipients, sendTaskComment, sendSavedTaskComment, type CommentRecipient } from '../../actions/taskCommentEmail';
 
-export default function TaskCommentSendButton({ taskId, comment, actionId, compact = false, disabled = false, onSendingChange, onSent, children }: {
+export default function TaskCommentSendButton({ taskId, comment, actionId, files, compact = false, disabled = false, onSendingChange, onSent, children }: {
   taskId: number;
   comment: string;
   actionId?: number;
+  files?: readonly File[];
   compact?: boolean;
   disabled?: boolean;
   onSendingChange?: (sending: boolean) => void;
@@ -64,8 +65,10 @@ export default function TaskCommentSendButton({ taskId, comment, actionId, compa
     onSendingChange?.(true);
     startTransition(async () => {
       try {
+        const attachments = files?.length ? new FormData() : undefined;
+        if (attachments) files?.forEach(file => attachments.append('files', file));
         const result = actionId === undefined
-          ? await sendTaskComment(taskId, comment, selectedIds)
+          ? await sendTaskComment(taskId, comment, selectedIds, attachments)
           : await sendSavedTaskComment(taskId, actionId, selectedIds);
         if ('error' in result) { notify(result.error); return; }
         setOpened(false);

@@ -1,9 +1,11 @@
 'use client';
 
 import { useConfirmation } from '@/components/ConfirmationProvider';
-import { useState, useTransition, useEffect } from 'react';
+import { notify } from '@/lib/notifications';
+import { useState, useTransition, useEffect, useRef } from 'react';
 import { addTaskAction, getTaskActions, updateTaskAction, deleteTaskAction, TaskAction } from '../../actions/taskActions';
 import { ChecklistItem } from '../../actions/taskChecklist';
+import { validateCommentAttachments } from '../../taskCommentAttachments';
 import TaskChecklist from './TaskChecklist';
 import TaskCommentSendButton from './TaskCommentSendButton';
 
@@ -12,7 +14,7 @@ interface TaskActionsTabProps {
   currentUserId: number;
   initialActions: TaskAction[];
   initialChecklist: ChecklistItem[];
-  onActionsUpdate?: () => void;
+  onActionsUpdate?: (refreshFiles?: boolean) => void | Promise<void>;
 }
 
 export default function TaskActionsTab({ 
@@ -25,6 +27,8 @@ export default function TaskActionsTab({
   const [actions, setActions] = useState<TaskAction[]>(initialActions);
   const [checklist, setChecklist] = useState<ChecklistItem[]>(initialChecklist);
   const [newComment, setNewComment] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [sendingComment, setSendingComment] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
@@ -41,32 +45,30 @@ export default function TaskActionsTab({
   }, [initialChecklist]);
 
   const handleAddComment = () => {
-    if (!newComment.trim() || isPending || sendingComment) return;
-
-    // Оптимистичное обновление: добавляем комментарий сразу в UI
-    const optimisticAction: TaskAction = {
-      id: Date.now(), // Временный ID
-      taskId,
-      userId: currentUserId,
-      description: newComment.trim(),
-      dtc: new Date().toISOString()
-    };
-    
-    setActions(prev => [optimisticAction, ...prev]);
-    setNewComment('');
+    const comment = newComment.trim();
+    if (!comment || isPending || sendingComment) return;
+    if (files.length && comment.length > 10_000) {
+      notify('Введите комментарий длиной до 10 000 символов.');
+      return;
+    }
+    const attachments = files.length ? new FormData() : undefined;
+    if (attachments) files.forEach(file => attachments.append('files', file));
 
     startTransition(async () => {
       try {
-        await addTaskAction(taskId, newComment.trim(), currentUserId);
-        // Перезагружаем с сервера для получения реального ID и данных
-        if (onActionsUpdate) {
-          await onActionsUpdate();
-        }
+        await addTaskAction(taskId, comment, currentUserId, attachments);
       } catch (error) {
         console.error('Error adding comment:', error);
-        alert('Ошибка при добавлении комментария');
-        // Откатываем оптимистичное обновление при ошибке
-        setActions(prev => prev.filter(a => a.id !== optimisticAction.id));
+        notify('Не удалось сохранить комментарий.');
+        return;
+      }
+      setNewComment('');
+      setFiles([]);
+      try {
+        if (onActionsUpdate) await onActionsUpdate(Boolean(attachments));
+        else setActions(await getTaskActions(taskId));
+      } catch {
+        notify('Комментарий сохранён. Обновите список комментариев.');
       }
     });
   };
@@ -219,14 +221,41 @@ export default function TaskActionsTab({
                 }
               }}
             />
-            {newComment.trim() && (
+            <input ref={fileInput} type="file" multiple hidden onChange={event => {
+              const nextFiles = [...files, ...Array.from(event.currentTarget.files ?? [])];
+              event.currentTarget.value = '';
+              const error = validateCommentAttachments(nextFiles);
+              if (error) notify(error);
+              else setFiles(nextFiles);
+            }} />
+            <button type="button" onClick={() => fileInput.current?.click()} disabled={isPending || sendingComment}
+              className="mt-1 cursor-pointer text-sm font-medium text-blue-700 hover:underline disabled:opacity-50 dark:text-blue-300"
+              title="До 10 файлов общим размером до 4 МБ">
+              Прикрепить файлы
+            </button>
+            {files.length > 0 && (
+              <ul className="mt-2 space-y-1 text-sm text-slate-700 dark:text-slate-300">
+                {files.map((file, index) => (
+                  <li key={index} className="flex items-center gap-2">
+                    <span className="min-w-0 wrap-anywhere">{file.name}</span>
+                    <button type="button" aria-label={`Убрать файл ${file.name}`} disabled={isPending || sendingComment}
+                      className="shrink-0 cursor-pointer px-1 hover:text-red-600 disabled:opacity-50"
+                      onClick={() => setFiles(current => current.filter((_, fileIndex) => fileIndex !== index))}>
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(newComment.trim() || files.length > 0) && (
               <>
                 <div className="flex flex-wrap gap-2 mt-2">
-                  <TaskCommentSendButton key={taskId} taskId={taskId} comment={newComment} disabled={isPending}
+                  <TaskCommentSendButton key={taskId} taskId={taskId} comment={newComment} files={files} disabled={isPending}
                     onSendingChange={setSendingComment}
                     onSent={async () => {
                       setNewComment('');
-                      if (onActionsUpdate) await onActionsUpdate();
+                      setFiles([]);
+                      if (onActionsUpdate) await onActionsUpdate(files.length > 0);
                       else setActions(await getTaskActions(taskId));
                     }} />
                   <button
@@ -246,8 +275,8 @@ export default function TaskActionsTab({
                     {isPending ? 'Сохранение...' : 'Сохранить без письма'}
                   </button>
                   <button
-                    onClick={() => setNewComment('')}
-                    disabled={isPending || sendingComment || !newComment.trim()}
+                    onClick={() => { setNewComment(''); setFiles([]); }}
+                    disabled={isPending || sendingComment}
                     className="
                       px-4 py-1.5
                       text-sm font-medium
@@ -280,7 +309,8 @@ export default function TaskActionsTab({
           </div>
         ) : (
           actions.map((action) => {
-            const isEditing = editingId === action.id;
+            const isSubtaskComment = action.taskId !== taskId;
+            const isEditing = !isSubtaskComment && editingId === action.id;
             const isProcessing = processingId === action.id;
             const isOwnComment = action.userId === currentUserId;
 
@@ -309,6 +339,12 @@ export default function TaskActionsTab({
                       </span>
                     )}
                   </div>
+
+                  {isSubtaskComment && (
+                    <p className="mb-1 text-xs font-medium wrap-anywhere text-slate-500 dark:text-slate-400">
+                      Подзадача #{action.taskId}{action.subtaskName ? ` · ${action.subtaskName}` : ''}
+                    </p>
+                  )}
 
                   {isEditing ? (
                     <>
@@ -368,38 +404,52 @@ export default function TaskActionsTab({
                       <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
                         {action.description}
                       </p>
-                      <div className="mt-2 opacity-0 pointer-events-none transition-opacity group-hover/comment:opacity-100 group-hover/comment:pointer-events-auto group-focus-within/comment:opacity-100 group-focus-within/comment:pointer-events-auto">
-                        <TaskCommentSendButton taskId={taskId} actionId={action.id} comment={action.description}
-                          compact disabled={isProcessing || isPending || sendingComment}>
-                          {isOwnComment && !isProcessing && <>
-                            <button
-                              onClick={() => handleStartEdit(action)}
-                              className="
-                                text-xs
-                                text-gray-500 hover:text-gray-700
-                                dark:text-gray-400 dark:hover:text-gray-200
-                                transition-colors
-                                cursor-pointer
-                              "
-                            >
-                              Изменить
-                            </button>
-                            <span className="text-gray-300 dark:text-gray-600">•</span>
-                            <button
-                              onClick={() => handleDelete(action.id)}
-                              className="
-                                text-xs
-                                text-gray-500 hover:text-red-600
-                                dark:text-gray-400 dark:hover:text-red-400
-                                transition-colors
-                                cursor-pointer
-                              "
-                            >
-                              Удалить
-                            </button>
-                          </>}
-                        </TaskCommentSendButton>
-                      </div>
+                      {Boolean(action.attachments?.length) && (
+                        <ul className="mt-2 space-y-1 text-sm">
+                          {action.attachments?.map(file => (
+                            <li key={file.id}>
+                              <a href={`/api/files/task/${file.id}?download=1`} download={file.originalName}
+                                className="wrap-anywhere text-blue-700 underline dark:text-blue-300">
+                                {file.originalName}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {!isSubtaskComment && (
+                        <div className="mt-2 opacity-0 pointer-events-none transition-opacity group-hover/comment:opacity-100 group-hover/comment:pointer-events-auto group-focus-within/comment:opacity-100 group-focus-within/comment:pointer-events-auto">
+                          <TaskCommentSendButton taskId={taskId} actionId={action.id} comment={action.description}
+                            compact disabled={isProcessing || isPending || sendingComment}>
+                            {isOwnComment && !isProcessing && <>
+                              <button
+                                onClick={() => handleStartEdit(action)}
+                                className="
+                                  text-xs
+                                  text-gray-500 hover:text-gray-700
+                                  dark:text-gray-400 dark:hover:text-gray-200
+                                  transition-colors
+                                  cursor-pointer
+                                "
+                              >
+                                Изменить
+                              </button>
+                              <span className="text-gray-300 dark:text-gray-600">•</span>
+                              <button
+                                onClick={() => handleDelete(action.id)}
+                                className="
+                                  text-xs
+                                  text-gray-500 hover:text-red-600
+                                  dark:text-gray-400 dark:hover:text-red-400
+                                  transition-colors
+                                  cursor-pointer
+                                "
+                              >
+                                Удалить
+                              </button>
+                            </>}
+                          </TaskCommentSendButton>
+                        </div>
+                      )}
                       
                       {isProcessing && (
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-2">

@@ -24,6 +24,7 @@ import type { SubtaskCounts } from './SubtaskProgress';
 import TaskDependenciesTab, { type TaskDependenciesTabProps } from './TaskDependenciesTab';
 
 type TabType = 'details' | 'actions' | 'documents' | 'history' | 'dependencies';
+const emptyTaskActions: TaskAction[] = [];
 
 interface Task {
   id: number;
@@ -145,19 +146,29 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
   const employees = employeeOptions?.taskId === task.id && employeeOptions.projectId === task.projectId
     ? employeeOptions.list : [];
   const [taskTypes, setTaskTypes] = useState<Array<{id: number; projectId: number; typeName: string; typeOrder: number; typeColor: string | null}>>([]);
-  const [actions, setActions] = useState<TaskAction[]>([]);
+  const [taskActions, setTaskActions] = useState<{ taskId: number; actions: TaskAction[] }>();
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [isPending, startTransition] = useTransition();
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'actions') return;
+    let active = true;
+    getTaskActions(task.id).then(actions => {
+      if (active) setTaskActions({ taskId: task.id, actions });
+    }).catch(() => {
+      if (active) notify('Не удалось загрузить комментарии.');
+    });
+    return () => { active = false; };
+  }, [activeTab, task.id]);
   
   // Загрузка справочников
   useEffect(() => {
     let active = true;
     const loadData = async () => {
-      const [statusesData, prioritiesData, actionsData, checklistData, taskTypesData, employeesData] = await Promise.all([
+      const [statusesData, prioritiesData, checklistData, taskTypesData, employeesData] = await Promise.all([
         getTaskStatuses(task.projectId),
         getPriorities(),
-        getTaskActions(task.id),
         getTaskChecklist(task.id),
         task.projectId ? getTaskTypes(task.projectId) : Promise.resolve([]),
         task.projectId ? getProjectExecutors(task.projectId)
@@ -166,7 +177,6 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
       if (!active) return;
       setStatuses(statusesData);
       setPriorities(prioritiesData);
-      setActions(actionsData);
       setChecklist(checklistData);
       setTaskTypes(taskTypesData);
       setEmployeeOptions({ taskId: task.id, projectId: task.projectId, list: employeesData });
@@ -640,17 +650,20 @@ export default function TaskDetailsPanel({ task: initialTask, currentUserId, onC
         {/* Вкладка Действия */}
         {activeTab === 'actions' && (
           <TaskActionsTab
+            key={task.id}
             taskId={task.id}
             currentUserId={currentUserId}
-            initialActions={actions}
+            initialActions={taskActions?.taskId === task.id ? taskActions.actions : emptyTaskActions}
             initialChecklist={checklist}
-            onActionsUpdate={async () => {
-              const [newActions, newChecklist] = await Promise.all([
+            onActionsUpdate={async (refreshFiles) => {
+              const [newActions, newChecklist, documents] = await Promise.all([
                 getTaskActions(task.id),
-                getTaskChecklist(task.id)
+                getTaskChecklist(task.id),
+                refreshFiles ? getTaskDocuments(task.id) : undefined,
               ]);
-              setActions(newActions);
+              setTaskActions({ taskId: task.id, actions: newActions });
               setChecklist(newChecklist);
+              if (documents) setDocumentCount({ taskId: task.id, count: documents.length });
             }}
           />
         )}

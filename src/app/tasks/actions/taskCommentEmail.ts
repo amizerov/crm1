@@ -60,7 +60,7 @@ export async function getTaskCommentRecipients(taskId: number): Promise<{ recipi
   }
 }
 
-export async function sendTaskComment(taskId: number, comment: string, userIds: number[]): Promise<
+export async function sendTaskComment(taskId: number, comment: string, userIds: number[], attachments?: FormData): Promise<
   { error: string } | { saved: true; sent: number; failed: number }
 > {
   try {
@@ -80,7 +80,8 @@ export async function sendTaskComment(taskId: number, comment: string, userIds: 
     }
 
     const text = comment.trim();
-    await addTaskAction(taskId, text, actorId);
+    if (attachments) await addTaskAction(taskId, text, actorId, attachments);
+    else await addTaskAction(taskId, text, actorId);
 
     // Saving succeeded: delivery failures must not make the client save the comment again.
     try {
