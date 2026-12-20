@@ -1,6 +1,7 @@
 'use server';
 
 import { query } from '@/db/connect';
+import type { EmailAttachment } from '@/lib/email';
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { projectPermissionCondition } from '@/lib/projectPermissionSql';
 import { deliverableTaskEmail, deliverTaskEmail, taskEmailAccess } from '../taskEmail';
@@ -21,6 +22,25 @@ type RecipientRow = {
 
 const validId = (id: number) => Number.isInteger(id) && id > 0 && id <= 2147483647;
 const replyInstructions = 'Ответьте в разделе «Действия» по задаче в CRM1. На это письмо отвечать не нужно.';
+
+async function loadCommentAttachments(taskId: number, actionId: number, actorId: number): Promise<EmailAttachment[]> {
+  const rows: Array<{ id: number | null; filename: string | null; content: Buffer | null }> = await query(`
+    SELECT d.id, d.originalName AS filename, d.fileContent AS content
+    FROM TaskActions ta
+    JOIN Task t ON t.id = ta.taskId
+    JOIN Project p ON p.id = t.projectId AND p.companyId = t.companyId
+    LEFT JOIN dbo.TaskDocuments d ON d.taskActionId = ta.id AND d.taskId = ta.taskId
+    WHERE ta.id = @actionId AND ta.taskId = @taskId AND ${taskEmailAccess('@actorId')}
+      AND ${projectPermissionCondition('view', '@actorId')}
+    ORDER BY d.id`, { taskId, actionId, actorId });
+  if (!rows.length) throw new Error('Комментарий недоступен.');
+
+  return rows.flatMap(file => {
+    if (file.id === null) return [];
+    if (!file.filename || !Buffer.isBuffer(file.content)) throw new Error('Не удалось прочитать вложение комментария.');
+    return [{ filename: file.filename, content: file.content }];
+  });
+}
 
 async function loadRecipients(taskId: number, actorId: number) {
   const rows: RecipientRow[] = await query(`SELECT t.taskName, p.id AS projectId, p.projectName,
@@ -80,8 +100,9 @@ export async function sendTaskComment(taskId: number, comment: string, userIds: 
     }
 
     const text = comment.trim();
-    if (attachments) await addTaskAction(taskId, text, actorId, attachments);
-    else await addTaskAction(taskId, text, actorId);
+    const actionId = attachments
+      ? await addTaskAction(taskId, text, actorId, attachments)
+      : await addTaskAction(taskId, text, actorId);
 
     // Saving succeeded: delivery failures must not make the client save the comment again.
     try {
@@ -89,9 +110,11 @@ export async function sendTaskComment(taskId: number, comment: string, userIds: 
       if ('error' in current) return { saved: true, sent: 0, failed: selectedIds.size };
       const recipients = current.recipients.filter(recipient => selectedIds.has(recipient.id));
       const unavailable = selectedIds.size - recipients.length;
+      if (!recipients.length) return { saved: true, sent: 0, failed: unavailable };
+      const files = attachments ? await loadCommentAttachments(taskId, actionId, actorId) : undefined;
       const result = await deliverTaskEmail(recipients.map(recipient => ({ ...recipient, taskName: current.taskName })), taskId,
         'Новый комментарий', `Проект: ${current.projectName}\nПостановщик: ${current.creatorName}\nИсполнитель: ${current.executorName}\nАвтор комментария: ${current.authorName}\n\n${text}\n\n${replyInstructions}`,
-        { projectName: current.projectName, creatorName: current.creatorName, executorName: current.executorName, commentAuthorName: current.authorName, comment: text });
+        { projectName: current.projectName, creatorName: current.creatorName, executorName: current.executorName, commentAuthorName: current.authorName, comment: text }, files);
       return { saved: true, sent: result.sent, failed: result.failed + unavailable };
     } catch (error) {
       console.error('Комментарий сохранён, но письма не отправлены', { taskId, error });
@@ -129,9 +152,10 @@ export async function sendSavedTaskComment(taskId: number, actionId: number, use
       return { error: 'Список участников или их доступ изменился. Выберите получателей заново.' };
     }
     const recipients = context.recipients.filter(recipient => selectedIds.has(recipient.id));
+    const files = await loadCommentAttachments(taskId, actionId, actorId);
     const result = await deliverTaskEmail(recipients.map(recipient => ({ ...recipient, taskName: context.taskName })), taskId,
       'Комментарий по задаче', `Проект: ${context.projectName}\nПостановщик: ${context.creatorName}\nИсполнитель: ${context.executorName}\nАвтор комментария: ${comment.authorName}\nОтправил: ${context.authorName}\n\n${comment.description}\n\n${replyInstructions}`,
-      { projectName: context.projectName, creatorName: context.creatorName, executorName: context.executorName, commentAuthorName: comment.authorName, senderName: context.authorName, comment: comment.description });
+      { projectName: context.projectName, creatorName: context.creatorName, executorName: context.executorName, commentAuthorName: comment.authorName, senderName: context.authorName, comment: comment.description }, files);
     return { saved: true, ...result };
   } catch (error) {
     console.error('Ошибка отправки сохранённого комментария', { taskId, actionId, error });

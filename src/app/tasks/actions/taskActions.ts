@@ -5,7 +5,7 @@ import { requireApprovedUser } from '@/lib/requireApprovedUser';
 import { query } from '@/db/connect';
 import { revalidatePath } from 'next/cache';
 import { taskAccessCondition } from '../taskAccess';
-import { validateCommentAttachments } from '../taskCommentAttachments';
+import { commentAttachmentCountLimit, commentAttachmentSizeLimit, validateCommentAttachments } from '../taskCommentAttachments';
 import { taskMutationTransaction } from '../taskDependencySql';
 import { logTaskHistory } from './taskHistory';
 
@@ -19,6 +19,28 @@ export interface TaskAction {
   userName?: string;
   subtaskName?: string | null;
   attachments?: { id: number; originalName: string }[];
+}
+
+type AttachmentParams = Record<string, number | string | Buffer>;
+
+function readCommentFiles(formData?: FormData) {
+  const files = formData?.getAll('files') ?? [];
+  if (!files.every(file => file instanceof File)) return { error: 'Некорректное вложение.' } as const;
+  const error = validateCommentAttachments(files);
+  return error ? { error } as const : { files } as const;
+}
+
+async function prepareCommentAttachments(files: File[], params: AttachmentParams) {
+  const rows = await Promise.all(files.map(async (file, index) => {
+    params[`name${index}`] = file.name;
+    params[`content${index}`] = Buffer.from(await file.arrayBuffer());
+    params[`path${index}`] = `/db/task/${randomUUID()}`;
+    params[`mime${index}`] = (file.type || 'application/octet-stream').slice(0, 100);
+    return `(@taskId, @actionId, @name${index}, @name${index}, @path${index},
+      DATALENGTH(@content${index}), @mime${index}, @actorId, @content${index})`;
+  }));
+  return `INSERT INTO dbo.TaskDocuments (taskId, taskActionId, fileName, originalName, filePath, fileSize, mimeType, uploadedBy, fileContent)
+    VALUES ${rows.join(', ')};`;
 }
 
 // Получить комментарии задачи и её непосредственных подзадач.
@@ -63,26 +85,18 @@ export async function getTaskActions(taskId: number): Promise<TaskAction[]> {
 }
 
 // Добавить действие по задаче
-export async function addTaskAction(taskId: number, description: string, _userId: number, formData?: FormData): Promise<void> {
+export async function addTaskAction(taskId: number, description: string, _userId: number, formData?: FormData): Promise<number> {
   const actorId = await requireApprovedUser();
   if (!Number.isInteger(taskId) || taskId <= 0 || taskId > 2147483647) throw new Error('Задача недоступна.');
-  const files = formData?.getAll('files') ?? [];
-  if (!files.every(file => file instanceof File)) throw new Error('Некорректное вложение.');
-  const fileError = validateCommentAttachments(files);
-  if (fileError) throw new Error(fileError);
+  const result = readCommentFiles(formData);
+  if ('error' in result) throw new Error(result.error);
+  const { files } = result;
   if (files.length && description.length > 10_000) throw new Error('Введите комментарий длиной до 10 000 символов.');
 
   try {
-    const params: Record<string, number | string | Buffer> = { taskId, description, actorId };
-    const attachments = await Promise.all(files.map(async (file, index) => {
-      params[`name${index}`] = file.name;
-      params[`content${index}`] = Buffer.from(await file.arrayBuffer());
-      params[`path${index}`] = `/db/task/${randomUUID()}`;
-      params[`mime${index}`] = (file.type || 'application/octet-stream').slice(0, 100);
-      return `(@taskId, @actionId, @name${index}, @name${index}, @path${index},
-        DATALENGTH(@content${index}), @mime${index}, @actorId, @content${index})`;
-    }));
-    const [saved] = await query(taskMutationTransaction(`SET NOCOUNT ON;
+    const params: AttachmentParams = { taskId, description, actorId };
+    const insertAttachments = files.length ? await prepareCommentAttachments(files, params) : '';
+    const [saved]: Array<{ id: number | null }> = await query(taskMutationTransaction(`SET NOCOUNT ON;
       DECLARE @created TABLE (id INT);
       INSERT INTO dbo.TaskActions (taskId, description, userId)
       OUTPUT INSERTED.id INTO @created
@@ -91,9 +105,7 @@ export async function addTaskAction(taskId: number, description: string, _userId
       WHERE t.id = @taskId AND ${taskAccessCondition('@actorId')};
 
       DECLARE @actionId INT = (SELECT id FROM @created);
-      ${attachments.length ? `IF @actionId IS NOT NULL
-        INSERT INTO dbo.TaskDocuments (taskId, taskActionId, fileName, originalName, filePath, fileSize, mimeType, uploadedBy, fileContent)
-        VALUES ${attachments.join(', ')};` : ''}
+      ${insertAttachments ? `IF @actionId IS NOT NULL ${insertAttachments}` : ''}
       SELECT @actionId AS id;
     `), params);
     if (!saved?.id) throw new Error('Задача недоступна.');
@@ -107,9 +119,59 @@ export async function addTaskAction(taskId: number, description: string, _userId
     
     // Перезагружаем страницу редактирования задачи
     revalidatePath(`/tasks/edit/${taskId}`);
+    return saved.id;
   } catch (error) {
     console.error('Ошибка при добавлении действия:', error);
     throw new Error('Не удалось добавить действие');
+  }
+}
+
+export async function attachFilesToTaskAction(taskId: number, actionId: number, formData: FormData) {
+  try {
+    const actorId = await requireApprovedUser();
+    if ([taskId, actionId].some(id => !Number.isInteger(id) || id <= 0 || id > 2147483647)) {
+      return { error: 'Комментарий недоступен.' };
+    }
+    const result = readCommentFiles(formData);
+    if ('error' in result) return { error: result.error };
+    const { files } = result;
+    if (!files.length) return { error: 'Выберите файлы для прикрепления.' };
+
+    const params: AttachmentParams = {
+      taskId, actionId, actorId,
+      maxExistingCount: commentAttachmentCountLimit - files.length,
+      maxExistingSize: commentAttachmentSizeLimit - files.reduce((total, file) => total + file.size, 0),
+    };
+    const insertAttachments = await prepareCommentAttachments(files, params);
+    const [saved] = await query(taskMutationTransaction(`SET NOCOUNT ON;
+      DECLARE @state NVARCHAR(12) = N'unavailable';
+      IF EXISTS (
+        SELECT 1 FROM dbo.TaskActions ta WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.Task t ON t.id = ta.taskId
+        WHERE ta.id = @actionId AND ta.taskId = @taskId AND ta.userId = @actorId
+          AND ${taskAccessCondition('@actorId')}
+      )
+      BEGIN
+        DECLARE @fileCount BIGINT, @fileSize BIGINT;
+        SELECT @fileCount = COUNT_BIG(*), @fileSize = COALESCE(SUM(CONVERT(BIGINT, fileSize)), 0)
+        FROM dbo.TaskDocuments WHERE taskActionId = @actionId AND taskId = @taskId;
+        IF @fileCount > @maxExistingCount SET @state = N'count';
+        ELSE IF @fileSize > @maxExistingSize SET @state = N'size';
+        ELSE
+        BEGIN
+          ${insertAttachments}
+          SET @state = N'saved';
+        END;
+      END;
+      SELECT @state AS state;
+    `), params);
+    if (saved?.state === 'count') return { error: 'К комментарию можно прикрепить до 10 файлов.' };
+    if (saved?.state === 'size') return { error: 'Общий размер вложений не должен превышать 4 МБ.' };
+    if (saved?.state !== 'saved') return { error: 'Комментарий недоступен.' };
+    return { success: true } as const;
+  } catch (error) {
+    console.error('Ошибка загрузки вложений комментария:', error);
+    return { error: 'Не удалось прикрепить файлы.' };
   }
 }
 

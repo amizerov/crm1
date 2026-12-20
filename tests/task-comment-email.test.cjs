@@ -26,6 +26,7 @@ function fixture() {
     deliveryFails: false,
     rejectDelivery: false,
     comment: { description: 'Stored comment', authorName: 'Original author' },
+    attachments: [{ id: null, filename: null, content: null }],
   };
   const query = async (sql, params) => {
     events.push(['query', params]);
@@ -36,6 +37,10 @@ function fixture() {
       assert.match(sql, /c\.ownerId = @actorId/);
       assert.match(sql, /e\.userId = @actorId/);
       assert.match(sql, /p\.id = t\.projectId AND p\.companyId = t\.companyId/);
+      if (sql.includes('dbo.TaskDocuments')) {
+        assert.match(sql, /d\.taskActionId = ta\.id AND d\.taskId = ta\.taskId/);
+        return state.attachments;
+      }
       return state.comment ? [state.comment] : [];
     }
     assert.deepEqual(params, { taskId: 7, actorId: 5 });
@@ -59,8 +64,8 @@ function fixture() {
     '@/lib/taskLinks': load('src/lib/taskLinks.ts'),
     'next/server': {},
     '@/db/connect': { query },
-    '@/lib/email': { sendEmail: async (to, subject, html, body) => {
-      events.push(['email', to, subject, body]);
+    '@/lib/email': { sendEmail: async (to, subject, html, body, attachments) => {
+      events.push(['email', to, subject, body, attachments]);
       assert.match(html, /<!doctype html>/);
       assert.match(html, /Постановщик/);
       assert.match(html, /Исполнитель/);
@@ -81,6 +86,7 @@ function fixture() {
       events.push(['save', ...args]);
       if (state.saveFails) throw new Error('Save failed');
       if (state.afterSave) state.rows = state.afterSave;
+      return 12;
     } },
   });
   return { actions, state, events };
@@ -94,6 +100,37 @@ test('comment recipient lookup is task-scoped and lists only deliverable project
     { id: 3, name: 'Member 3', email: 'second@example.invalid' },
     { id: 4, name: 'Member 4', email: 'FIRST@example.invalid' },
   ] });
+});
+
+test('new and saved comment emails carry the stored files to each selected address', async () => {
+  const { actions, state, events } = fixture();
+  const files = [
+    { filename: 'Отчёт.docx', content: Buffer.from([0x50, 0x4b, 0x00, 0xff]) },
+    { filename: 'notes.txt', content: Buffer.from('second file') },
+  ];
+  state.attachments = files.map((file, index) => ({ id: index + 1, ...file }));
+  const upload = new FormData();
+  for (const file of files) upload.append('files', new File([file.content], file.filename));
+
+  assert.deepEqual(await actions.sendTaskComment(7, 'Comment with files', [2, 3], upload), { saved: true, sent: 2, failed: 0 });
+  assert.deepEqual(await actions.sendSavedTaskComment(7, 12, [3]), { saved: true, sent: 1, failed: 0 });
+  assert.deepEqual(events.filter(event => event[0] === 'save'), [['save', 7, 'Comment with files', 5, upload]]);
+  const sent = events.filter(event => event[0] === 'email');
+  assert.deepEqual(sent.map(mail => mail[1]), ['first@example.invalid', 'second@example.invalid', 'second@example.invalid']);
+  for (const mail of sent) assert.deepEqual(mail[4], files);
+});
+
+test('an unreadable attachment prevents delivery while the new comment remains saved', async t => {
+  t.mock.method(console, 'error', () => {});
+  const { actions, state, events } = fixture();
+  state.attachments = [{ id: 1, filename: 'notes.txt', content: null }];
+  const upload = new FormData();
+  upload.append('files', new File(['notes'], 'notes.txt'));
+
+  assert.deepEqual(await actions.sendTaskComment(7, 'Comment with files', [2], upload), { saved: true, sent: 0, failed: 1 });
+  assert.ok((await actions.sendSavedTaskComment(7, 12, [2])).error);
+  assert.equal(events.filter(event => event[0] === 'save').length, 1);
+  assert.equal(events.filter(event => event[0] === 'email').length, 0);
 });
 
 test('single, multiple, and all selected recipients receive only the saved comment, once per email', async () => {

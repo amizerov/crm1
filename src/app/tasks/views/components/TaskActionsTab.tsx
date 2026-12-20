@@ -3,7 +3,7 @@
 import { useConfirmation } from '@/components/ConfirmationProvider';
 import { notify } from '@/lib/notifications';
 import { useState, useTransition, useEffect, useRef } from 'react';
-import { addTaskAction, getTaskActions, updateTaskAction, deleteTaskAction, TaskAction } from '../../actions/taskActions';
+import { addTaskAction, attachFilesToTaskAction, getTaskActions, updateTaskAction, deleteTaskAction, TaskAction } from '../../actions/taskActions';
 import { ChecklistItem } from '../../actions/taskChecklist';
 import { validateCommentAttachments } from '../../taskCommentAttachments';
 import TaskChecklist from './TaskChecklist';
@@ -15,6 +15,14 @@ interface TaskActionsTabProps {
   initialActions: TaskAction[];
   initialChecklist: ChecklistItem[];
   onActionsUpdate?: (refreshFiles?: boolean) => void | Promise<void>;
+}
+
+function PaperclipIcon({ className }: { className: string }) {
+  return (
+    <svg aria-hidden="true" className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.586-6.586a4 4 0 00-5.657-5.657l-6.586 6.586a6 6 0 108.485 8.485L20 13" />
+    </svg>
+  );
 }
 
 export default function TaskActionsTab({ 
@@ -76,6 +84,38 @@ export default function TaskActionsTab({
   const handleStartEdit = (action: TaskAction) => {
     setEditingId(action.id);
     setEditingText(action.description);
+  };
+
+  const handleAttachToSavedComment = (actionId: number, selectedFiles: File[]) => {
+    if (!selectedFiles.length || isPending || sendingComment) return;
+    const error = validateCommentAttachments(selectedFiles);
+    if (error) {
+      notify(error);
+      return;
+    }
+    const attachments = new FormData();
+    selectedFiles.forEach(file => attachments.append('files', file));
+    setProcessingId(actionId);
+    startTransition(async () => {
+      try {
+        const result = await attachFilesToTaskAction(taskId, actionId, attachments);
+        if (result.error) {
+          notify(result.error);
+          return;
+        }
+        try {
+          if (onActionsUpdate) await onActionsUpdate(true);
+          else setActions(await getTaskActions(taskId));
+          notify('Файлы прикреплены.', 'success');
+        } catch {
+          notify('Файлы прикреплены. Переоткройте вкладку «Действия», чтобы увидеть их.');
+        }
+      } catch {
+        notify('Не удалось прикрепить файлы.');
+      } finally {
+        setProcessingId(null);
+      }
+    });
   };
 
   const handleCancelEdit = () => {
@@ -228,12 +268,7 @@ export default function TaskActionsTab({
               if (error) notify(error);
               else setFiles(nextFiles);
             }} />
-            <button type="button" onClick={() => fileInput.current?.click()} disabled={isPending || sendingComment}
-              className="mt-1 cursor-pointer text-sm font-medium text-blue-700 hover:underline disabled:opacity-50 dark:text-blue-300"
-              title="До 10 файлов общим размером до 4 МБ">
-              Прикрепить файлы
-            </button>
-            {files.length > 0 && (
+            {newComment.trim() && files.length > 0 && (
               <ul className="mt-2 space-y-1 text-sm text-slate-700 dark:text-slate-300">
                 {files.map((file, index) => (
                   <li key={index} className="flex items-center gap-2">
@@ -247,7 +282,7 @@ export default function TaskActionsTab({
                 ))}
               </ul>
             )}
-            {(newComment.trim() || files.length > 0) && (
+            {newComment.trim() && (
               <>
                 <div className="flex flex-wrap gap-2 mt-2">
                   <TaskCommentSendButton key={taskId} taskId={taskId} comment={newComment} files={files} disabled={isPending}
@@ -288,6 +323,16 @@ export default function TaskActionsTab({
                     "
                   >
                     Отмена
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={isPending || sendingComment}
+                    className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center self-center rounded text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
+                    aria-label="Прикрепить файлы"
+                    title="Прикрепить файлы (до 10 файлов общим размером до 4 МБ)"
+                  >
+                    <PaperclipIcon className="size-5" />
                   </button>
                 </div>
                 <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -337,6 +382,18 @@ export default function TaskActionsTab({
                       <span className="text-xs text-gray-400 dark:text-gray-500">
                         (изм.)
                       </span>
+                    )}
+                    {isOwnComment && !isSubtaskComment && !isEditing && (
+                      <label className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center self-center rounded text-gray-600 hover:bg-gray-100 focus-within:ring-2 focus-within:ring-blue-500 has-disabled:cursor-not-allowed has-disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
+                        title="Прикрепить файлы к комментарию">
+                        <input type="file" multiple className="sr-only" aria-label="Прикрепить файлы к комментарию"
+                          disabled={isProcessing || isPending || sendingComment} onChange={event => {
+                            const selectedFiles = Array.from(event.currentTarget.files ?? []);
+                            event.currentTarget.value = '';
+                            handleAttachToSavedComment(action.id, selectedFiles);
+                          }} />
+                        <PaperclipIcon className="size-4" />
+                      </label>
                     )}
                   </div>
 

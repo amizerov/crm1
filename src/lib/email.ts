@@ -1,6 +1,8 @@
-'use server';
+import 'server-only';
 
 import nodemailer from 'nodemailer';
+
+export type EmailAttachment = { filename: string; content: Buffer };
 
 // Настройка транспорта для отправки email
 const transporter = nodemailer.createTransport({
@@ -20,7 +22,8 @@ export async function sendEmail(
   to: string,
   subject: string,
   html: string,
-  text: string
+  text: string,
+  attachments?: EmailAttachment[],
 ): Promise<{ success?: boolean; error?: string }> {
   const mailOptions = {
     from: `"TMS, RCC" <${process.env.SMTP_USER}>`,
@@ -28,6 +31,7 @@ export async function sendEmail(
     subject,
     html,
     text,
+    attachments,
   };
 
   try {
