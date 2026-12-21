@@ -2,18 +2,22 @@
 
 import { useConfirmation } from '@/components/ConfirmationProvider';
 import { notify } from '@/lib/notifications';
-import { useState, useTransition, useEffect, useRef } from 'react';
+import { useState, useTransition, useEffect, useId, useRef } from 'react';
 import { addTaskAction, attachFilesToTaskAction, getTaskActions, updateTaskAction, deleteTaskAction, TaskAction } from '../../actions/taskActions';
 import { ChecklistItem } from '../../actions/taskChecklist';
 import { validateCommentAttachments } from '../../taskCommentAttachments';
 import TaskChecklist from './TaskChecklist';
 import TaskCommentSendButton from './TaskCommentSendButton';
 
+const tabs = [['checklist', 'Чеклист'], ['comments', 'Комментарии']] as const;
+type ActionsTab = typeof tabs[number][0];
+
 interface TaskActionsTabProps {
   taskId: number;
   currentUserId: number;
   initialActions: TaskAction[];
   initialChecklist: ChecklistItem[];
+  initialSubtab?: ActionsTab;
   onActionsUpdate?: (refreshFiles?: boolean) => void | Promise<void>;
 }
 
@@ -30,8 +34,11 @@ export default function TaskActionsTab({
   currentUserId, 
   initialActions,
   initialChecklist,
+  initialSubtab = 'checklist',
   onActionsUpdate 
 }: TaskActionsTabProps) {
+  const [activeSubtab, setActiveSubtab] = useState(initialSubtab);
+  const tabsId = useId();
   const [actions, setActions] = useState<TaskAction[]>(initialActions);
   const [checklist, setChecklist] = useState<ChecklistItem[]>(initialChecklist);
   const [newComment, setNewComment] = useState('');
@@ -214,312 +221,355 @@ export default function TaskActionsTab({
   };
 
   return (
-    <div className="flex flex-col h-full">
-      {/* ЧЕКЛИСТ */}
-      <TaskChecklist
-        taskId={taskId}
-        currentUserId={currentUserId}
-        checklist={checklist}
-        onUpdate={onActionsUpdate}
-      />
-
-      {/* КОММЕНТАРИИ */}
-      <div className="flex-shrink-0 mb-3">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">
-          Комментарии
-        </h3>
+    <div className="flex h-full flex-col">
+      <div
+        role="tablist"
+        aria-label="Действия по задаче"
+        className="mb-4 flex shrink-0 gap-1 border-b border-gray-200 dark:border-gray-700"
+        onKeyDown={event => {
+          const next = {
+            Home: 'checklist',
+            End: 'comments',
+            ArrowLeft: activeSubtab === 'checklist' ? 'comments' : 'checklist',
+            ArrowRight: activeSubtab === 'checklist' ? 'comments' : 'checklist',
+          } as const;
+          if (!Object.hasOwn(next, event.key)) return;
+          const id = next[event.key as keyof typeof next];
+          event.preventDefault();
+          setActiveSubtab(id);
+          document.getElementById(`${tabsId}-${id}-tab`)?.focus();
+        }}
+      >
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`${tabsId}-${id}-tab`}
+            aria-controls={`${tabsId}-${id}-panel`}
+            aria-selected={activeSubtab === id}
+            tabIndex={activeSubtab === id ? 0 : -1}
+            onClick={() => setActiveSubtab(id)}
+            className="-mb-px cursor-pointer border-b-2 border-transparent px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 aria-selected:border-blue-500 aria-selected:font-semibold aria-selected:text-blue-700 dark:text-gray-300 dark:hover:bg-gray-700 dark:aria-selected:text-blue-300"
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* Форма добавления комментария */}
-      <div className="flex-shrink-0 mb-4">
-        <div className="flex gap-2 items-start">
-          <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
-            {actions.find(a => a.userId === currentUserId)?.userName?.charAt(0)?.toUpperCase() || 'Я'}
-          </div>
-          <div className="flex-1">
-            <textarea
-              value={newComment}
-              onChange={(e) => setNewComment(e.target.value)}
-              placeholder="Напишите комментарий или заметку..."
-              className="
-                w-full px-3 py-2 
-                text-sm
-                border border-gray-300 dark:border-gray-600 
-                rounded-lg
-                bg-white dark:bg-gray-700
-                text-gray-900 dark:text-gray-100
-                placeholder-gray-400 dark:placeholder-gray-500
-                focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
-                resize-none
-                transition-all
-              "
-              rows={3}
-              disabled={isPending || sendingComment}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  handleAddComment();
-                }
-              }}
-            />
-            <input ref={fileInput} type="file" multiple hidden onChange={event => {
-              const nextFiles = [...files, ...Array.from(event.currentTarget.files ?? [])];
-              event.currentTarget.value = '';
-              const error = validateCommentAttachments(nextFiles);
-              if (error) notify(error);
-              else setFiles(nextFiles);
-            }} />
-            {newComment.trim() && files.length > 0 && (
-              <ul className="mt-2 space-y-1 text-sm text-slate-700 dark:text-slate-300">
-                {files.map((file, index) => (
-                  <li key={index} className="flex items-center gap-2">
-                    <span className="min-w-0 wrap-anywhere">{file.name}</span>
-                    <button type="button" aria-label={`Убрать файл ${file.name}`} disabled={isPending || sendingComment}
-                      className="shrink-0 cursor-pointer px-1 hover:text-red-600 disabled:opacity-50"
-                      onClick={() => setFiles(current => current.filter((_, fileIndex) => fileIndex !== index))}>
-                      ×
+      <div
+        role="tabpanel"
+        id={`${tabsId}-checklist-panel`}
+        aria-labelledby={`${tabsId}-checklist-tab`}
+        hidden={activeSubtab !== 'checklist'}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        <TaskChecklist
+          taskId={taskId}
+          currentUserId={currentUserId}
+          checklist={checklist}
+          onUpdate={onActionsUpdate}
+        />
+      </div>
+
+      <div
+        role="tabpanel"
+        id={`${tabsId}-comments-panel`}
+        aria-labelledby={`${tabsId}-comments-tab`}
+        hidden={activeSubtab !== 'comments'}
+        className={activeSubtab === 'comments' ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'hidden'}
+      >
+        {/* Форма добавления комментария */}
+        <div className="flex-shrink-0 mb-4">
+          <div className="flex gap-2 items-start">
+            <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
+              {actions.find(a => a.userId === currentUserId)?.userName?.charAt(0)?.toUpperCase() || 'Я'}
+            </div>
+            <div className="flex-1">
+              <textarea
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                placeholder="Напишите комментарий или заметку..."
+                className="
+                  w-full px-3 py-2
+                  text-sm
+                  border border-gray-300 dark:border-gray-600
+                  rounded-lg
+                  bg-white dark:bg-gray-700
+                  text-gray-900 dark:text-gray-100
+                  placeholder-gray-400 dark:placeholder-gray-500
+                  focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
+                  resize-none
+                  transition-all
+                "
+                rows={3}
+                disabled={isPending || sendingComment}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    handleAddComment();
+                  }
+                }}
+              />
+              <input ref={fileInput} type="file" multiple hidden onChange={event => {
+                const nextFiles = [...files, ...Array.from(event.currentTarget.files ?? [])];
+                event.currentTarget.value = '';
+                const error = validateCommentAttachments(nextFiles);
+                if (error) notify(error);
+                else setFiles(nextFiles);
+              }} />
+              {newComment.trim() && files.length > 0 && (
+                <ul className="mt-2 space-y-1 text-sm text-slate-700 dark:text-slate-300">
+                  {files.map((file, index) => (
+                    <li key={index} className="flex items-center gap-2">
+                      <span className="min-w-0 wrap-anywhere">{file.name}</span>
+                      <button type="button" aria-label={`Убрать файл ${file.name}`} disabled={isPending || sendingComment}
+                        className="shrink-0 cursor-pointer px-1 hover:text-red-600 disabled:opacity-50"
+                        onClick={() => setFiles(current => current.filter((_, fileIndex) => fileIndex !== index))}>
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {newComment.trim() && (
+                <>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    <TaskCommentSendButton key={taskId} taskId={taskId} comment={newComment} files={files} disabled={isPending}
+                      onSendingChange={setSendingComment}
+                      onSent={async () => {
+                        setNewComment('');
+                        setFiles([]);
+                        if (onActionsUpdate) await onActionsUpdate(files.length > 0);
+                        else setActions(await getTaskActions(taskId));
+                      }} />
+                    <button
+                      onClick={handleAddComment}
+                      disabled={isPending || sendingComment || !newComment.trim()}
+                      className="
+                        px-4 py-1.5
+                        text-sm font-medium
+                        bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600
+                        disabled:opacity-50 disabled:cursor-not-allowed
+                        text-gray-700 dark:text-gray-200
+                        rounded
+                        transition-colors
+                        cursor-pointer
+                      "
+                    >
+                      {isPending ? 'Сохранение...' : 'Сохранить без письма'}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {newComment.trim() && (
-              <>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  <TaskCommentSendButton key={taskId} taskId={taskId} comment={newComment} files={files} disabled={isPending}
-                    onSendingChange={setSendingComment}
-                    onSent={async () => {
-                      setNewComment('');
-                      setFiles([]);
-                      if (onActionsUpdate) await onActionsUpdate(files.length > 0);
-                      else setActions(await getTaskActions(taskId));
-                    }} />
-                  <button
-                    onClick={handleAddComment}
-                    disabled={isPending || sendingComment || !newComment.trim()}
-                    className="
-                      px-4 py-1.5
-                      text-sm font-medium
-                      bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600
-                      disabled:opacity-50 disabled:cursor-not-allowed
-                      text-gray-700 dark:text-gray-200
-                      rounded
-                      transition-colors
-                      cursor-pointer
-                    "
-                  >
-                    {isPending ? 'Сохранение...' : 'Сохранить без письма'}
-                  </button>
-                  <button
-                    onClick={() => { setNewComment(''); setFiles([]); }}
-                    disabled={isPending || sendingComment}
-                    className="
-                      px-4 py-1.5
-                      text-sm font-medium
-                      text-gray-700 dark:text-gray-300
-                      hover:bg-gray-100 dark:hover:bg-gray-600
-                      rounded
-                      transition-colors
-                      cursor-pointer
-                    "
-                  >
-                    Отмена
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInput.current?.click()}
-                    disabled={isPending || sendingComment}
-                    className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center self-center rounded text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
-                    aria-label="Прикрепить файлы"
-                    title="Прикрепить файлы (до 10 файлов общим размером до 4 МБ)"
-                  >
-                    <PaperclipIcon className="size-5" />
-                  </button>
-                </div>
-                <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  Ctrl+Enter — сохранить без письма
-                </div>
-              </>
-            )}
+                    <button
+                      onClick={() => { setNewComment(''); setFiles([]); }}
+                      disabled={isPending || sendingComment}
+                      className="
+                        px-4 py-1.5
+                        text-sm font-medium
+                        text-gray-700 dark:text-gray-300
+                        hover:bg-gray-100 dark:hover:bg-gray-600
+                        rounded
+                        transition-colors
+                        cursor-pointer
+                      "
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInput.current?.click()}
+                      disabled={isPending || sendingComment}
+                      className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center self-center rounded text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
+                      aria-label="Прикрепить файлы"
+                      title="Прикрепить файлы (до 10 файлов общим размером до 4 МБ)"
+                    >
+                      <PaperclipIcon className="size-5" />
+                    </button>
+                  </div>
+                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Ctrl+Enter — сохранить без письма
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Список комментариев */}
-      <div className="flex-1 overflow-y-auto space-y-4">
-        {actions.length === 0 ? (
-          <div className="text-center py-12 text-gray-500 dark:text-gray-400">
-            <p className="text-lg mb-2">📝</p>
-            <p className="text-sm">Пока нет комментариев</p>
-            <p className="text-xs mt-1">Добавьте первый комментарий или заметку</p>
-          </div>
-        ) : (
-          actions.map((action) => {
-            const isSubtaskComment = action.taskId !== taskId;
-            const isEditing = !isSubtaskComment && editingId === action.id;
-            const isProcessing = processingId === action.id;
-            const isOwnComment = action.userId === currentUserId;
+        {/* Список комментариев */}
+        <div className="flex-1 overflow-y-auto space-y-4">
+          {actions.length === 0 ? (
+            <div className="text-center py-12 text-gray-500 dark:text-gray-400">
+              <p className="text-lg mb-2">📝</p>
+              <p className="text-sm">Пока нет комментариев</p>
+              <p className="text-xs mt-1">Добавьте первый комментарий или заметку</p>
+            </div>
+          ) : (
+            actions.map((action) => {
+              const isSubtaskComment = action.taskId !== taskId;
+              const isEditing = !isSubtaskComment && editingId === action.id;
+              const isProcessing = processingId === action.id;
+              const isOwnComment = action.userId === currentUserId;
 
-            return (
-              <div
-                key={action.id}
-                className="flex gap-2 items-start group/comment"
-              >
-                {/* Аватар */}
-                <div className="w-8 h-8 rounded-full bg-gray-400 dark:bg-gray-600 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
-                  {action.userName?.charAt(0)?.toUpperCase() || 'U'}
-                </div>
-
-                {/* Контент комментария */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline gap-2 mb-1">
-                    <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                      {action.userName || 'Пользователь'}
-                    </span>
-                    <span className="text-xs text-gray-500 dark:text-gray-400">
-                      {formatDateTime(action.dtc)}
-                    </span>
-                    {action.dtu && (
-                      <span className="text-xs text-gray-400 dark:text-gray-500">
-                        (изм.)
-                      </span>
-                    )}
-                    {isOwnComment && !isSubtaskComment && !isEditing && (
-                      <label className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center self-center rounded text-gray-600 hover:bg-gray-100 focus-within:ring-2 focus-within:ring-blue-500 has-disabled:cursor-not-allowed has-disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
-                        title="Прикрепить файлы к комментарию">
-                        <input type="file" multiple className="sr-only" aria-label="Прикрепить файлы к комментарию"
-                          disabled={isProcessing || isPending || sendingComment} onChange={event => {
-                            const selectedFiles = Array.from(event.currentTarget.files ?? []);
-                            event.currentTarget.value = '';
-                            handleAttachToSavedComment(action.id, selectedFiles);
-                          }} />
-                        <PaperclipIcon className="size-4" />
-                      </label>
-                    )}
+              return (
+                <div
+                  key={action.id}
+                  className="flex gap-2 items-start group/comment"
+                >
+                  {/* Аватар */}
+                  <div className="w-8 h-8 rounded-full bg-gray-400 dark:bg-gray-600 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
+                    {action.userName?.charAt(0)?.toUpperCase() || 'U'}
                   </div>
 
-                  {isSubtaskComment && (
-                    <p className="mb-1 text-xs font-medium wrap-anywhere text-slate-500 dark:text-slate-400">
-                      Подзадача #{action.taskId}{action.subtaskName ? ` · ${action.subtaskName}` : ''}
-                    </p>
-                  )}
+                  {/* Контент комментария */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline gap-2 mb-1">
+                      <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                        {action.userName || 'Пользователь'}
+                      </span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {formatDateTime(action.dtc)}
+                      </span>
+                      {action.dtu && (
+                        <span className="text-xs text-gray-400 dark:text-gray-500">
+                          (изм.)
+                        </span>
+                      )}
+                      {isOwnComment && !isSubtaskComment && !isEditing && (
+                        <label className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center self-center rounded text-gray-600 hover:bg-gray-100 focus-within:ring-2 focus-within:ring-blue-500 has-disabled:cursor-not-allowed has-disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
+                          title="Прикрепить файлы к комментарию">
+                          <input type="file" multiple className="sr-only" aria-label="Прикрепить файлы к комментарию"
+                            disabled={isProcessing || isPending || sendingComment} onChange={event => {
+                              const selectedFiles = Array.from(event.currentTarget.files ?? []);
+                              event.currentTarget.value = '';
+                              handleAttachToSavedComment(action.id, selectedFiles);
+                            }} />
+                          <PaperclipIcon className="size-4" />
+                        </label>
+                      )}
+                    </div>
 
-                  {isEditing ? (
-                    <>
-                      <textarea
-                        value={editingText}
-                        onChange={(e) => setEditingText(e.target.value)}
-                        className="
-                          w-full px-3 py-2 
-                          text-sm
-                          border border-gray-300 dark:border-gray-600 
-                          rounded-lg
-                          bg-white dark:bg-gray-700
-                          text-gray-900 dark:text-gray-100
-                          focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
-                          resize-none
-                        "
-                        rows={3}
-                        disabled={isProcessing}
-                        autoFocus
-                      />
-                      <div className="flex gap-2 mt-2">
-                        <button
-                          onClick={() => handleSaveEdit(action.id)}
-                          disabled={isProcessing || !editingText.trim()}
-                          className="
-                            px-3 py-1
-                            text-xs font-medium
-                            bg-blue-600 hover:bg-blue-700
-                            disabled:bg-blue-400 disabled:cursor-not-allowed
-                            text-white
-                            rounded
-                            transition-colors
-                            cursor-pointer
-                          "
-                        >
-                          {isProcessing ? 'Сохранение...' : 'Сохранить'}
-                        </button>
-                        <button
-                          onClick={handleCancelEdit}
-                          disabled={isProcessing}
-                          className="
-                            px-3 py-1
-                            text-xs font-medium
-                            text-gray-700 dark:text-gray-300
-                            hover:bg-gray-100 dark:hover:bg-gray-600
-                            rounded
-                            transition-colors
-                            cursor-pointer
-                          "
-                        >
-                          Отмена
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
-                        {action.description}
+                    {isSubtaskComment && (
+                      <p className="mb-1 text-xs font-medium wrap-anywhere text-slate-500 dark:text-slate-400">
+                        Подзадача #{action.taskId}{action.subtaskName ? ` · ${action.subtaskName}` : ''}
                       </p>
-                      {Boolean(action.attachments?.length) && (
-                        <ul className="mt-2 space-y-1 text-sm">
-                          {action.attachments?.map(file => (
-                            <li key={file.id}>
-                              <a href={`/api/files/task/${file.id}?download=1`} download={file.originalName}
-                                className="wrap-anywhere text-blue-700 underline dark:text-blue-300">
-                                {file.originalName}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {!isSubtaskComment && (
-                        <div className="mt-2 opacity-0 pointer-events-none transition-opacity group-hover/comment:opacity-100 group-hover/comment:pointer-events-auto group-focus-within/comment:opacity-100 group-focus-within/comment:pointer-events-auto">
-                          <TaskCommentSendButton taskId={taskId} actionId={action.id} comment={action.description}
-                            compact disabled={isProcessing || isPending || sendingComment}>
-                            {isOwnComment && !isProcessing && <>
-                              <button
-                                onClick={() => handleStartEdit(action)}
-                                className="
-                                  text-xs
-                                  text-gray-500 hover:text-gray-700
-                                  dark:text-gray-400 dark:hover:text-gray-200
-                                  transition-colors
-                                  cursor-pointer
-                                "
-                              >
-                                Изменить
-                              </button>
-                              <span className="text-gray-300 dark:text-gray-600">•</span>
-                              <button
-                                onClick={() => handleDelete(action.id)}
-                                className="
-                                  text-xs
-                                  text-gray-500 hover:text-red-600
-                                  dark:text-gray-400 dark:hover:text-red-400
-                                  transition-colors
-                                  cursor-pointer
-                                "
-                              >
-                                Удалить
-                              </button>
-                            </>}
-                          </TaskCommentSendButton>
+                    )}
+
+                    {isEditing ? (
+                      <>
+                        <textarea
+                          value={editingText}
+                          onChange={(e) => setEditingText(e.target.value)}
+                          className="
+                            w-full px-3 py-2
+                            text-sm
+                            border border-gray-300 dark:border-gray-600
+                            rounded-lg
+                            bg-white dark:bg-gray-700
+                            text-gray-900 dark:text-gray-100
+                            focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
+                            resize-none
+                          "
+                          rows={3}
+                          disabled={isProcessing}
+                          autoFocus
+                        />
+                        <div className="flex gap-2 mt-2">
+                          <button
+                            onClick={() => handleSaveEdit(action.id)}
+                            disabled={isProcessing || !editingText.trim()}
+                            className="
+                              px-3 py-1
+                              text-xs font-medium
+                              bg-blue-600 hover:bg-blue-700
+                              disabled:bg-blue-400 disabled:cursor-not-allowed
+                              text-white
+                              rounded
+                              transition-colors
+                              cursor-pointer
+                            "
+                          >
+                            {isProcessing ? 'Сохранение...' : 'Сохранить'}
+                          </button>
+                          <button
+                            onClick={handleCancelEdit}
+                            disabled={isProcessing}
+                            className="
+                              px-3 py-1
+                              text-xs font-medium
+                              text-gray-700 dark:text-gray-300
+                              hover:bg-gray-100 dark:hover:bg-gray-600
+                              rounded
+                              transition-colors
+                              cursor-pointer
+                            "
+                          >
+                            Отмена
+                          </button>
                         </div>
-                      )}
-                      
-                      {isProcessing && (
-                        <div className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                          Обработка...
-                        </div>
-                      )}
-                    </>
-                  )}
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
+                          {action.description}
+                        </p>
+                        {Boolean(action.attachments?.length) && (
+                          <ul className="mt-2 space-y-1 text-sm">
+                            {action.attachments?.map(file => (
+                              <li key={file.id}>
+                                <a href={`/api/files/task/${file.id}?download=1`} download={file.originalName}
+                                  className="wrap-anywhere text-blue-700 underline dark:text-blue-300">
+                                  {file.originalName}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {!isSubtaskComment && (
+                          <div className="mt-2 opacity-0 pointer-events-none transition-opacity group-hover/comment:opacity-100 group-hover/comment:pointer-events-auto group-focus-within/comment:opacity-100 group-focus-within/comment:pointer-events-auto">
+                            <TaskCommentSendButton taskId={taskId} actionId={action.id} comment={action.description}
+                              compact disabled={isProcessing || isPending || sendingComment}>
+                              {isOwnComment && !isProcessing && <>
+                                <button
+                                  onClick={() => handleStartEdit(action)}
+                                  className="
+                                    text-xs
+                                    text-gray-500 hover:text-gray-700
+                                    dark:text-gray-400 dark:hover:text-gray-200
+                                    transition-colors
+                                    cursor-pointer
+                                  "
+                                >
+                                  Изменить
+                                </button>
+                                <span className="text-gray-300 dark:text-gray-600">•</span>
+                                <button
+                                  onClick={() => handleDelete(action.id)}
+                                  className="
+                                    text-xs
+                                    text-gray-500 hover:text-red-600
+                                    dark:text-gray-400 dark:hover:text-red-400
+                                    transition-colors
+                                    cursor-pointer
+                                  "
+                                >
+                                  Удалить
+                                </button>
+                              </>}
+                            </TaskCommentSendButton>
+                          </div>
+                        )}
+
+                        {isProcessing && (
+                          <div className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                            Обработка...
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })
-        )}
+              );
+            })
+          )}
+        </div>
       </div>
     </div>
   );

@@ -656,6 +656,7 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
             currentUserId={currentUserId}
             initialActions={taskActions?.taskId === task.id ? taskActions.actions : emptyTaskActions}
             initialChecklist={checklist}
+            initialSubtab={initialTab === 'actions' ? 'comments' : 'checklist'}
             onActionsUpdate={async (refreshFiles) => {
               const [newActions, newChecklist, documents] = await Promise.all([
                 getTaskActions(task.id),
