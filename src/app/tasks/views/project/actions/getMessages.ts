@@ -1,6 +1,7 @@
 'use server';
 import { requireApprovedUser } from '@/lib/requireApprovedUser';
 
+import { randomUUID } from 'node:crypto';
 import { unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { isAbsolute, relative, resolve, sep } from 'path';
@@ -8,10 +9,12 @@ import { query } from '@/db/connect';
 import { getCurrentUser } from '@/app/(auth)/actions/login';
 import { notifyProjectMessagesChanged } from '@/lib/projectMessageEvents';
 import { after } from 'next/server';
-import { sendEmail } from '@/lib/email';
+import { sendEmail, type EmailAttachment } from '@/lib/email';
+import { ALLOWED_IMAGE_TYPES } from '@/lib/fileValidation';
 import { hasUserAccess } from '@/lib/userApproval';
 import { projectAccessCondition } from '../projectAccess';
 import { buildMessageDescription, parseMessageDescription } from '../messageContent';
+import { isProjectDocumentUrl } from '../documentPath';
 
 export interface ProjectMessage {
   id: number;
@@ -114,7 +117,7 @@ export async function addProjectMessage(projectId: number, message: string, repl
     const author = currentUser.nicName || currentUser.fullName || currentUser.login;
     after(async () => {
       try {
-        await emailProjectMessage(projectId, author, description);
+        await emailProjectMessage(projectId, currentUser.id, author, description);
       } catch (error) {
         console.error('Ошибка рассылки сообщения проекта', { projectId, messageId: savedMessage.id, error });
       }
@@ -125,7 +128,39 @@ export async function addProjectMessage(projectId: number, message: string, repl
   }
 }
 
-async function emailProjectMessage(projectId: number, author: string, description: string) {
+function escapeEmailHtml(text: string) {
+  return text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+}
+
+async function loadProjectEmailImages(projectId: number, userId: number, paths: string[]) {
+  if (!paths.length) return [];
+
+  const rows: { originalName: string; mimeType: string; fileContent: Buffer }[] = await query(`
+    WITH Images AS (
+      SELECT d.id, CONVERT(INT, requested.[key]) AS position,
+        SUM(DATALENGTH(d.fileContent)) OVER (ORDER BY CONVERT(INT, requested.[key]), d.id ROWS UNBOUNDED PRECEDING) AS totalBytes
+      FROM OPENJSON(@pathsJson) requested
+      JOIN ProjectDocuments d ON d.filePath = requested.[value] AND d.project_id = @projectId
+      JOIN Project p ON p.id = d.project_id
+      WHERE ${projectAccessCondition('@userId')}
+        AND d.mimeType IN (SELECT [value] FROM OPENJSON(@mimeTypesJson)) AND DATALENGTH(d.fileContent) > 0
+    )
+    SELECT d.originalName, d.mimeType, d.fileContent
+    FROM Images i JOIN ProjectDocuments d ON d.id = i.id
+    WHERE i.totalBytes <= @maxBytes
+    ORDER BY i.position, i.id`, {
+    projectId, userId, pathsJson: JSON.stringify(paths), mimeTypesJson: JSON.stringify(Object.keys(ALLOWED_IMAGE_TYPES)),
+    maxBytes: 15 * 1024 * 1024,
+  });
+  return rows.map(({ originalName, mimeType, fileContent }) => ({
+    filename: originalName,
+    content: fileContent,
+    cid: `${randomUUID()}@crm1`,
+    contentType: mimeType,
+  } satisfies EmailAttachment));
+}
+
+async function emailProjectMessage(projectId: number, userId: number, author: string, description: string) {
   const users = await query(`
     SELECT p.projectName, u.id, u.email, u.isAprooved, u.isVerified
     FROM Project p
@@ -145,16 +180,27 @@ async function emailProjectMessage(projectId: number, author: string, descriptio
   const { text, attachments } = parseMessageDescription(description);
   const projectName = users[0].projectName;
   const names = attachments.map(attachment => attachment.name).filter(Boolean);
+  const paths = [...new Set(attachments.map(attachment => attachment.path).filter(isProjectDocumentUrl))];
+  const images = await loadProjectEmailImages(projectId, userId, paths).catch(error => {
+    console.error('Ошибка загрузки изображений для письма проекта', { projectId, error });
+    return [];
+  });
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
-  const body = [
+  const bodyParts = [
     `Проект: ${projectName}\nАвтор: ${author}`,
     text,
     names.length ? `Вложения в чате: ${names.join(', ')}` : '',
-    appUrl ? `Открыть CRM: ${appUrl}/tasks/views` : '',
-  ].filter(Boolean).join('\n\n');
+  ].filter(Boolean);
+  const crmUrl = appUrl ? `${appUrl}/tasks/views` : '';
+  const body = [...bodyParts, crmUrl ? `Открыть CRM: ${crmUrl}` : ''].filter(Boolean).join('\n\n');
+  const html = images.length ? [
+    ...bodyParts.map(part => `<p>${escapeEmailHtml(part).replace(/\r?\n/g, '<br>')}</p>`),
+    ...images.map(image => `<p><img src="cid:${image.cid}" alt="${escapeEmailHtml(image.filename)}" style="max-width:100%;height:auto"></p>`),
+    /^https?:\/\//i.test(crmUrl) ? `<p><a href="${escapeEmailHtml(crmUrl)}">Открыть CRM</a></p>` : '',
+  ].join('') : '';
 
   const results = await Promise.allSettled(Array.from(recipients.values(), email =>
-    sendEmail(email, `[TMS] Новое сообщение в проекте «${projectName}»`, '', body)
+    sendEmail(email, `[TMS] Новое сообщение в проекте «${projectName}»`, html, body, images.length ? images : undefined)
   ));
   const failed = results.filter(result => result.status === 'rejected' || !result.value.success).length;
   if (failed) console.error('Не доставлены письма чата проекта', { projectId, failed });

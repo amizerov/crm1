@@ -72,6 +72,9 @@ test('new project messages email permitted participants after saving, without ex
   const callbacks = [];
   const sent = [];
   const saved = [];
+  const imagePath = '/api/files/project/44444444-4444-4444-8444-444444444444';
+  const otherProjectPath = '/api/files/project/55555555-5555-4555-8555-555555555555';
+  const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64');
   let canPost = true;
   const { addProjectMessage } = load('src/app/tasks/views/project/actions/getMessages.ts', {
     '@/lib/requireApprovedUser': { requireApprovedUser: async () => 1 },
@@ -80,6 +83,8 @@ test('new project messages email permitted participants after saving, without ex
     '@/lib/userApproval': load('src/lib/userApproval.ts', { '@/db/connect': {} }),
     '../projectAccess': load('src/app/tasks/views/project/projectAccess.ts'),
     '../messageContent': loadMessageContent(),
+    '../documentPath': load('src/app/tasks/views/project/documentPath.ts'),
+    '@/lib/fileValidation': load('src/lib/fileValidation.ts'),
     'next/server': { after: callback => callbacks.push(callback) },
     '@/lib/email': { sendEmail: async (...mail) => { sent.push(mail); return { success: true }; } },
     '@/db/connect': { query: async (statement, params) => {
@@ -91,6 +96,15 @@ test('new project messages email permitted participants after saving, without ex
         assert.match(statement, /pa\.project_id = p\.id AND pa\.id = @replyTo/);
         saved.push(params);
         return canPost ? [{ id: 8 }] : [];
+      }
+      if (statement.includes('FROM OPENJSON(@pathsJson)')) {
+        assert.deepEqual(JSON.parse(params.pathsJson), [imagePath, otherProjectPath]);
+        assert.match(statement, /d\.project_id = @projectId/);
+        assert.match(statement, /e\.userId = @userId/);
+        assert.equal(params.userId, 1);
+        assert.ok(JSON.parse(params.mimeTypesJson).includes('image/png'));
+        assert.ok(!JSON.parse(params.mimeTypesJson).includes('image/svg+xml'));
+        return [{ originalName: 'image.png', mimeType: 'image/png', fileContent: imageBytes }];
       }
       return [
         { projectName: 'Test project', email: 'owner@example.invalid', id: 1 },
@@ -109,10 +123,32 @@ test('new project messages email permitted participants after saving, without ex
   assert.deepEqual(sent.map(mail => mail[0].toLowerCase()), ['owner@example.invalid', 'member@example.invalid']);
   assert.match(sent[0][3], /Owner[\s\S]*Hello[\s\S]*Brief\.pdf/);
   assert.doesNotMatch(sent[0][3], /\/media\/|__PROJECT_ATTACHMENT__|__PROJECT_REPLY__/);
+  assert.equal(sent[0][2], '');
+
+  const { buildMessageDescription } = loadMessageContent();
+  await addProjectMessage(7, buildMessageDescription('<text>', [
+    { name: 'image.png', path: imagePath },
+    { name: 'foreign.png', path: otherProjectPath },
+    { name: 'image.png', path: imagePath },
+  ]), 6);
+  await callbacks[1]();
+  const [, subject, html, body, images] = sent[2];
+  assert.equal(images.length, 1);
+  assert.equal(images[0].filename, 'image.png');
+  assert.equal(images[0].contentType, 'image/png');
+  assert.deepEqual(images[0].content, imageBytes);
+  assert.ok(html.includes('src="cid:' + images[0].cid + '"'));
+  assert.match(html, /&lt;text&gt;/);
+  assert.doesNotMatch(html + body, /\/api\/files\/project/);
+  const transport = require('nodemailer').createTransport({ streamTransport: true, buffer: true });
+  const { message } = await transport.sendMail({ subject, html, text: body, attachments: images });
+  assert.match(message.toString(), /Content-Type: multipart\/related/);
+  assert.match(message.toString(), /Content-Disposition: inline; filename=image\.png/);
+  assert.ok(message.toString().includes(`Content-ID: <${images[0].cid}>`));
 
   canPost = false;
   await assert.rejects(addProjectMessage(7, 'Denied'), /недоступен/);
-  assert.equal(callbacks.length, 1);
+  assert.equal(callbacks.length, 2);
 });
 
 test('message text, attachments and reply references survive a round trip', () => {

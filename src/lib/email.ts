@@ -1,11 +1,13 @@
 import 'server-only';
 
+import { lookup } from 'node:dns/promises';
+import { isIP, isIPv6 } from 'node:net';
 import nodemailer from 'nodemailer';
 
-export type EmailAttachment = { filename: string; content: Buffer };
+export type EmailAttachment = { filename: string; content: Buffer; cid?: string; contentType?: string };
 
 // Настройка транспорта для отправки email
-const transporter = nodemailer.createTransport({
+const smtpOptions = {
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: parseInt(process.env.SMTP_PORT || '587'),
   secure: false, // true для 465, false для других портов
@@ -13,7 +15,14 @@ const transporter = nodemailer.createTransport({
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASSWORD?.replace(/^["']|["']$/g, ''), // Убираем кавычки если есть
   },
-});
+};
+const transporter = nodemailer.createTransport(smtpOptions);
+
+function isUnreachableIPv6Connection(error: unknown) {
+  return error instanceof Error && 'command' in error && error.command === 'CONN' &&
+    'originalCode' in error && (error.originalCode === 'ENETUNREACH' || error.originalCode === 'EHOSTUNREACH') &&
+    'address' in error && typeof error.address === 'string' && isIPv6(error.address);
+}
 
 /**
  * Универсальная функция отправки email
@@ -35,7 +44,19 @@ export async function sendEmail(
   };
 
   try {
-    await transporter.sendMail(mailOptions);
+    try {
+      await transporter.sendMail(mailOptions);
+    } catch (error) {
+      // Повторяем только сбой подключения, до передачи письма SMTP-серверу.
+      if (!isUnreachableIPv6Connection(error) || isIP(smtpOptions.host)) throw error;
+      const { address } = await lookup(smtpOptions.host, { family: 4 });
+      const ipv4Transporter = nodemailer.createTransport({
+        ...smtpOptions,
+        host: address,
+        tls: { servername: smtpOptions.host },
+      });
+      await ipv4Transporter.sendMail(mailOptions);
+    }
     console.log('✅ Email sent to:', to);
     return { success: true };
   } catch (error) {
