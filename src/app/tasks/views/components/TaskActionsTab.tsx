@@ -7,9 +7,10 @@ import { addTaskAction, attachFilesToTaskAction, getTaskActions, updateTaskActio
 import { ChecklistItem } from '../../actions/taskChecklist';
 import { validateCommentAttachments } from '../../taskCommentAttachments';
 import TaskChecklist from './TaskChecklist';
+import TaskDependenciesTab, { type TaskDependenciesTabProps } from './TaskDependenciesTab';
 import TaskCommentSendButton from './TaskCommentSendButton';
 
-const tabs = [['checklist', 'Чеклист'], ['comments', 'Комментарии']] as const;
+const tabs = [['checklist', 'Чеклист'], ['comments', 'Комментарии'], ['dependencies', 'Связи']] as const;
 type ActionsTab = typeof tabs[number][0];
 
 interface TaskActionsTabProps {
@@ -18,6 +19,7 @@ interface TaskActionsTabProps {
   initialActions: TaskAction[];
   initialChecklist: ChecklistItem[];
   initialSubtab?: ActionsTab;
+  dependencyPanel: Omit<TaskDependenciesTabProps, 'taskId'>;
   onActionsUpdate?: (refreshFiles?: boolean) => void | Promise<void>;
 }
 
@@ -35,6 +37,7 @@ export default function TaskActionsTab({
   initialActions,
   initialChecklist,
   initialSubtab = 'checklist',
+  dependencyPanel,
   onActionsUpdate 
 }: TaskActionsTabProps) {
   const [activeSubtab, setActiveSubtab] = useState(initialSubtab);
@@ -225,13 +228,14 @@ export default function TaskActionsTab({
       <div
         role="tablist"
         aria-label="Действия по задаче"
-        className="mb-4 flex shrink-0 gap-1 border-b border-gray-200 dark:border-gray-700"
+        className="mb-4 flex shrink-0 gap-0.5 overflow-x-auto px-2 pt-1 shadow-[inset_0_-1px_0_var(--color-slate-300)] dark:shadow-[inset_0_-1px_0_var(--color-slate-600)]"
         onKeyDown={event => {
+          const index = tabs.findIndex(([id]) => id === activeSubtab);
           const next = {
-            Home: 'checklist',
-            End: 'comments',
-            ArrowLeft: activeSubtab === 'checklist' ? 'comments' : 'checklist',
-            ArrowRight: activeSubtab === 'checklist' ? 'comments' : 'checklist',
+            Home: tabs[0][0],
+            End: tabs[tabs.length - 1][0],
+            ArrowLeft: tabs[(index + tabs.length - 1) % tabs.length][0],
+            ArrowRight: tabs[(index + 1) % tabs.length][0],
           } as const;
           if (!Object.hasOwn(next, event.key)) return;
           const id = next[event.key as keyof typeof next];
@@ -250,11 +254,25 @@ export default function TaskActionsTab({
             aria-selected={activeSubtab === id}
             tabIndex={activeSubtab === id ? 0 : -1}
             onClick={() => setActiveSubtab(id)}
-            className="-mb-px cursor-pointer border-b-2 border-transparent px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 aria-selected:border-blue-500 aria-selected:font-semibold aria-selected:text-blue-700 dark:text-gray-300 dark:hover:bg-gray-700 dark:aria-selected:text-blue-300"
+            className={`relative shrink-0 cursor-pointer whitespace-nowrap rounded-t-lg border border-b-0 px-4 text-sm font-medium transition-all ${activeSubtab === id
+              ? 'z-10 border-slate-300 bg-white py-2.5 text-slate-900 after:absolute after:right-0 after:bottom-0 after:left-0 after:h-px after:bg-white dark:border-slate-600 dark:bg-gray-800 dark:text-slate-100 dark:after:bg-gray-800'
+              : 'mt-1 border-slate-300 bg-slate-200 py-2 text-slate-600 hover:bg-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'}`}
           >
             {label}
           </button>
         ))}
+      </div>
+
+      <div
+        role="tabpanel"
+        id={`${tabsId}-dependencies-panel`}
+        aria-labelledby={`${tabsId}-dependencies-tab`}
+        hidden={activeSubtab !== 'dependencies'}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        {activeSubtab === 'dependencies' && (
+          <TaskDependenciesTab taskId={taskId} {...dependencyPanel} />
+        )}
       </div>
 
       <div

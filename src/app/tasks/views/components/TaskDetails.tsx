@@ -21,7 +21,7 @@ import TaskDocumentsTab from './TaskDocumentsTab';
 import { getTaskDocuments } from '../../actions/taskDocuments';
 import TaskHistoryTab from './TaskHistoryTab';
 import type { SubtaskCounts } from './SubtaskProgress';
-import TaskDependenciesTab, { type TaskDependenciesTabProps } from './TaskDependenciesTab';
+import { type TaskDependenciesTabProps } from './TaskDependenciesTab';
 
 type TabType = 'details' | 'actions' | 'documents' | 'history' | 'dependencies';
 const emptyTaskActions: TaskAction[] = [];
@@ -95,7 +95,7 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
   }, [initialTask]);
   
   // Состояние табов
-  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
+  const [activeTab, setActiveTab] = useState<Exclude<TabType, 'dependencies'>>(initialTab === 'dependencies' ? 'actions' : initialTab);
   const [documentCount, setDocumentCount] = useState<{ taskId: number; count: number } | null>(null);
 
   useEffect(() => {
@@ -417,7 +417,7 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
         style={{ zIndex: 51 }}
       />
       {/* Табы в стиле Windows + кнопка закрытия */}
-      <div className="flex-shrink-0 bg-slate-100 dark:bg-slate-900 px-2 pt-1 border-b border-slate-300 dark:border-slate-600">
+      <div className="flex-shrink-0 bg-slate-100 dark:bg-slate-900 px-2 pt-1 shadow-[inset_0_-1px_0_var(--color-slate-300)] dark:shadow-[inset_0_-1px_0_var(--color-slate-600)]">
         <div className="flex items-center justify-between">
           <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
           <button
@@ -479,15 +479,6 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
             `}
           >
             История
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('dependencies')}
-            className={`cursor-pointer rounded-t-lg border border-b-0 px-4 text-sm font-medium transition-colors ${activeTab === 'dependencies'
-              ? 'border-slate-300 bg-white py-2.5 text-slate-900 dark:border-slate-600 dark:bg-gray-800 dark:text-slate-100'
-              : 'mt-1 border-slate-300 bg-slate-200 py-2 text-slate-600 hover:bg-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'}`}
-          >
-            Связи
           </button>
           </div>
           
@@ -618,7 +609,7 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
       )}
 
       {/* Содержимое */}
-      <div className={`min-h-0 flex-1 p-4 ${activeTab === 'details'
+      <div className={`min-h-0 flex-1 px-4 pb-4 ${activeTab === 'actions' ? 'pt-1' : 'pt-4'} ${activeTab === 'details'
         ? 'overflow-hidden'
         : 'space-y-4 overflow-y-auto'}`}>
         {/* Вкладка Детали */}
@@ -656,7 +647,8 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
             currentUserId={currentUserId}
             initialActions={taskActions?.taskId === task.id ? taskActions.actions : emptyTaskActions}
             initialChecklist={checklist}
-            initialSubtab={initialTab === 'actions' ? 'comments' : 'checklist'}
+            initialSubtab={initialTab === 'dependencies' ? 'dependencies' : initialTab === 'actions' ? 'comments' : 'checklist'}
+            dependencyPanel={dependencyPanel}
             onActionsUpdate={async (refreshFiles) => {
               const [newActions, newChecklist, documents] = await Promise.all([
                 getTaskActions(task.id),
@@ -682,9 +674,6 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
         {/* Вкладка История */}
         {activeTab === 'history' && (
           <TaskHistoryTab taskId={task.id} key={`history-${task.id}-${activeTab}`} />
-        )}
-        {activeTab === 'dependencies' && (
-          <TaskDependenciesTab key={task.id} taskId={task.id} {...dependencyPanel} />
         )}
       </div>
     </div>
