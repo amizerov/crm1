@@ -1,6 +1,6 @@
 export type ProjectMessageEvent = { projectId: number; at: string } & (
   { type: 'messages-changed' } |
-  { type: 'typing'; userId: number; name: string; typing: boolean }
+  { type: 'typing'; userId: number; name: string; typing: boolean; discussionId?: number }
 );
 
 type ProjectMessageSubscriber = (event: ProjectMessageEvent) => void;
@@ -35,8 +35,8 @@ export function notifyProjectMessagesChanged(projectId: number) {
   publish({ projectId, type: 'messages-changed', at: new Date().toISOString() });
 }
 
-export function notifyProjectTyping(projectId: number, userId: number, name: string, typing: boolean) {
-  publish({ projectId, type: 'typing', userId, name, typing, at: new Date().toISOString() });
+export function notifyProjectTyping(projectId: number, userId: number, name: string, typing: boolean, discussionId?: number) {
+  publish({ projectId, type: 'typing', userId, name, typing, discussionId, at: new Date().toISOString() });
 }
 
 function publish(event: ProjectMessageEvent) {

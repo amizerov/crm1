@@ -82,6 +82,9 @@ interface TaskDetailsTabProps {
   taskTypes: TaskType[];
   subtaskCounts?: SubtaskCounts;
   onOpenSubtasks?: () => void;
+  onOpenDiscussion?: () => void;
+  onLinkDiscussion?: () => void;
+  discussionPending?: boolean;
   today: number;
   isCompleted: boolean;
   onFormDataChange: (formData: any) => void;
@@ -99,6 +102,9 @@ export default function TaskDetailsTab({
   taskTypes,
   subtaskCounts,
   onOpenSubtasks,
+  onOpenDiscussion,
+  onLinkDiscussion,
+  discussionPending,
   today,
   isCompleted,
   onFormDataChange,
@@ -326,7 +332,7 @@ export default function TaskDetailsTab({
                 </div>
               </div>
 
-              {(Boolean(task.parentId) || subtaskControls) && (
+              {(Boolean(task.parentId) || subtaskControls || onOpenDiscussion) && (
                 <div className="flex flex-col items-start gap-2 @min-[27rem]:items-end">
                   {task.parentId ? (
                     <div className="flex items-center gap-2 text-sm">
@@ -337,7 +343,31 @@ export default function TaskDetailsTab({
                       <MoveTaskToRootButton taskId={task.id} parentId={task.parentId} onMoved={onMovedToRoot} />
                     </div>
                   ) : null}
-                  {subtaskControls}
+                  {(subtaskControls || onOpenDiscussion) && (
+                    <div className="flex flex-col gap-2">
+                      {subtaskControls}
+                      {onOpenDiscussion && (
+                        <button
+                          type="button"
+                          onClick={onOpenDiscussion}
+                          disabled={discussionPending}
+                          className="min-h-9 rounded-md border border-slate-300 bg-slate-50 px-3 text-sm font-medium text-slate-800 shadow-xs transition-colors enabled:cursor-pointer enabled:hover:border-slate-400 enabled:hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:enabled:hover:border-slate-500 dark:enabled:hover:bg-slate-700"
+                        >
+                          Обсуждение
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {onOpenDiscussion && onLinkDiscussion && (
+                    <button
+                      type="button"
+                      onClick={onLinkDiscussion}
+                      disabled={discussionPending}
+                      className="rounded-md px-2.5 py-1 text-xs text-blue-700 enabled:hover:bg-blue-50 disabled:opacity-50 dark:text-blue-300 dark:enabled:hover:bg-gray-700"
+                    >
+                      Привязать существующее
+                    </button>
+                  )}
                 </div>
               )}
             </div>

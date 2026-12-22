@@ -41,6 +41,7 @@ function boardPage(user) {
     'react/jsx-runtime': require('react/jsx-runtime'),
     'next/navigation': navigation,
     '@/lib/taskLinks': links,
+    './project/discussionLinks': load('src/app/tasks/views/project/discussionLinks.ts'),
     '@/app/(auth)/actions/login': { getCurrentUser: async () => user },
     '@/db/connect': { query: async () => [{ count: 1 }] },
     '../actions/getUserCompanies': { getUserCompanies: async () => [] },
@@ -64,6 +65,15 @@ test('login keeps the selected task in returnTo without accessing task data', as
 test('authenticated task links pass the requested task to the board', async () => {
   const result = await boardPage({ id: 7 })({ searchParams: Promise.resolve({ task: '3290' }) });
   assert.equal(result.props.initialTaskId, 3290);
+});
+
+test('discussion links open the selected discussion and survive sign-in', async () => {
+  const searchParams = Promise.resolve({ discussion: '42' });
+  await assert.rejects(boardPage(null)({ searchParams }), {
+    url: '/login?returnTo=%2Ftasks%2Fviews%3Fdiscussion%3D42',
+  });
+  const result = await boardPage({ id: 7 })({ searchParams });
+  assert.equal(result.props.initialDiscussionId, 42);
 });
 
 test('both HTML and plain-text emails link directly to the selected task on Kanban', async () => {

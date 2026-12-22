@@ -18,10 +18,21 @@ import { clipboardImageFiles, isChatImageName, isChatImageType } from '../chatIm
 import { isProjectDocumentUrl } from '../documentPath';
 import styles from './Discussion.module.css';
 import MessageActions from './MessageActions';
+import DiscussionFormDialog, { discussionFieldClass } from './DiscussionFormDialog';
+import { getProjectMessageLocation, moveProjectDiscussionMessages, type ProjectDiscussion } from '../actions/projectDiscussions';
+import { discussionTitleMaxLength } from '../discussionLinks';
 
 interface DiscussionProps {
   projectId: number;
   currentUserId: number;
+  discussionId: number | null;
+  draft?: { replyTo?: number; quote?: string };
+  focusedMessageId?: number;
+  discussions: ProjectDiscussion[];
+  canManageProject: boolean;
+  onOpenDiscussion: (id: number | null, messageId?: number) => void;
+  onContinueDiscussion: (messageId: number, quote: string) => void;
+  onDiscussionsChanged: () => void;
 }
 
 interface DraftAttachment {
@@ -43,7 +54,10 @@ const timeFormat = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '
 const chatButton = 'cursor-pointer rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700';
 const chatWidth = 'mx-auto w-full max-w-[760px]';
 
-export default function Discussion({ projectId, currentUserId }: DiscussionProps) {
+export default function Discussion({
+  projectId, currentUserId, discussionId, draft, focusedMessageId, discussions, canManageProject,
+  onOpenDiscussion, onContinueDiscussion, onDiscussionsChanged,
+}: DiscussionProps) {
   const requestConfirmation = useConfirmation();
   const [messages, setMessages] = useState<ProjectMessage[]>([]);
   const [newMessage, setNewMessage] = useState('');
@@ -52,12 +66,16 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   const [editingText, setEditingText] = useState('');
   const [processingMessageId, setProcessingMessageId] = useState<number | null>(null);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!draft);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [selectedMessages, setSelectedMessages] = useState<number[] | null>(null);
+  const [showMoveDialog, setShowMoveDialog] = useState(false);
+  const [moveTarget, setMoveTarget] = useState('');
   const [feedbackDialog, setFeedbackDialog] = useState<FeedbackDialogState | null>(null);
-  const [replyTo, setReplyTo] = useState<number | null>(null);
+  const [replyTo, setReplyTo] = useState<number | null>(draft?.replyTo ?? null);
   const [search, setSearch] = useState('');
   const [jumpTo, setJumpTo] = useState<{ id: number } | null>(null);
-  const [atEnd, setAtEnd] = useState(true);
+  const [atEnd, setAtEnd] = useState(!focusedMessageId);
   const [missingAvatars, setMissingAvatars] = useState<number[]>([]);
   const [members, setMembers] = useState<ProjectMember[] | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<Set<number> | null>(null);
@@ -71,7 +89,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   const messagesRef = useRef<ProjectMessage[]>([]);
   const isRefreshingRef = useRef(false);
   const refreshAgain = useRef(false);
-  const stayAtEnd = useRef(true);
+  const stayAtEnd = useRef(!focusedMessageId);
   const typingSentAt = useRef(0);
   const typingTimer = useRef<number | undefined>(undefined);
   const parsed = useMemo(() => messages.map(message => {
@@ -124,6 +142,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   }, []);
 
   const refreshMessages = useCallback(async () => {
+    if (draft) return;
     if (isRefreshingRef.current) {
       refreshAgain.current = true;
       return;
@@ -132,7 +151,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
     try {
       do {
         refreshAgain.current = false;
-        const updatedMessages = await getProjectMessages(projectId);
+        const updatedMessages = await getProjectMessages(projectId, discussionId);
         applyMessages(updatedMessages);
       } while (refreshAgain.current);
     } catch (error) {
@@ -140,7 +159,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
     } finally {
       isRefreshingRef.current = false;
     }
-  }, [applyMessages, projectId]);
+  }, [applyMessages, projectId, discussionId, draft]);
 
   useEffect(() => {
     void refreshMessages().finally(() => setIsLoading(false));
@@ -170,6 +189,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
     };
     const handleMessagesChanged = () => {
       void refreshMessages();
+      onDiscussionsChanged();
     };
     const handleError = (event: Event) => {
       setOnlineUsers(null);
@@ -180,8 +200,8 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
       setOnlineUsers(onlineUserIds ? new Set(onlineUserIds) : null);
     };
     const handleTyping = (event: MessageEvent<string>) => {
-      const { userId, name, typing: active } = JSON.parse(event.data);
-      if (userId === currentUserId) return;
+      const { userId, name, typing: active, discussionId: typingDiscussionId } = JSON.parse(event.data);
+      if (draft || userId === currentUserId || (typingDiscussionId ?? null) !== discussionId) return;
       setTyping(previous => {
         const next = { ...previous };
         if (active) next[userId] = { name, until: Date.now() + 5000 };
@@ -218,7 +238,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
       window.clearInterval(expiryId);
       window.clearTimeout(typingTimer.current);
     };
-  }, [projectId, currentUserId, refreshMessages]);
+  }, [projectId, currentUserId, refreshMessages, onDiscussionsChanged, discussionId, draft]);
 
   useEffect(() => {
     if (!isLoading && !term && stayAtEnd.current) {
@@ -233,6 +253,12 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   }, [jumpTo, projectId]);
 
   useEffect(() => {
+    if (!isLoading && focusedMessageId) {
+      document.getElementById(`project-message-${projectId}-${focusedMessageId}`)?.focus();
+    }
+  }, [focusedMessageId, isLoading, projectId]);
+
+  useEffect(() => {
     if (editingMessageId === null) return;
     const editor = editTextareaRef.current;
     editor?.focus({ preventScroll: true });
@@ -240,10 +266,11 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   }, [editingMessageId]);
 
   function publishTyping(active: boolean) {
+    if (draft) return;
     void fetch(`/api/projects/${projectId}/messages/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ typing: active }),
+      body: JSON.stringify({ typing: active, discussionId: discussionId ?? undefined }),
     }).catch(() => {});
   }
 
@@ -307,7 +334,9 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
       }
 
       const messageText = buildMessageDescription(newMessage, uploadedAttachments);
-      await addProjectMessage(projectId, messageText, replyTo ?? undefined);
+      const title = draftTitle.trim() || newMessage.trim().replace(/\s+/g, ' ').slice(0, discussionTitleMaxLength) || 'Новое обсуждение';
+      const savedDiscussionId = await addProjectMessage(projectId, messageText, replyTo ?? undefined,
+        draft ? { title } : discussionId === null ? undefined : { discussionId });
       stayAtEnd.current = true;
       setAtEnd(true);
       setSearch('');
@@ -321,10 +350,13 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
         fileInputRef.current.value = '';
       }
       
-      await refreshMessages();
+      if (draft && savedDiscussionId !== null) onOpenDiscussion(savedDiscussionId);
+      if (draft || discussionId !== null) onDiscussionsChanged();
+      if (!draft) await refreshMessages();
     } catch (error) {
       console.error('Ошибка отправки сообщения:', error);
-      showErrorDialog(error instanceof Error ? error.message : 'Ошибка отправки сообщения');
+      if (draft || discussionId !== null) notify('Не удалось отправить сообщение в обсуждение');
+      else showErrorDialog(error instanceof Error ? error.message : 'Ошибка отправки сообщения');
     } finally {
       setIsSendingMessage(false);
     }
@@ -428,6 +460,17 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
     if (panel) panel.scrollTop = panel.scrollHeight;
   }
 
+  async function openReplySource(messageId: number) {
+    try {
+      const location = await getProjectMessageLocation(projectId, messageId);
+      if (!location) {
+        notify('Исходное сообщение недоступно');
+        return;
+      }
+      onOpenDiscussion(location.discussionId, messageId);
+    } catch { notify('Не удалось открыть исходное сообщение'); }
+  }
+
   if (isLoading) {
     return (
       <div className="flex-1 flex flex-col min-h-0 items-center justify-center">
@@ -440,6 +483,16 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   return (
     <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-3 overflow-hidden lg:grid-cols-[minmax(0,1fr)_14rem] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className={`${styles.conversation} flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-blue-200 bg-blue-50 dark:border-gray-700 dark:bg-gray-900`}>
+        {selectedMessages !== null && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-blue-200 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800">
+            <span>Выбрано: {selectedMessages.length}</span>
+            <div className="flex gap-2">
+              <button type="button" className={chatButton} onClick={() => setSelectedMessages(null)}>Отмена</button>
+              <button type="button" disabled={!selectedMessages.length} className={chatButton}
+                onClick={() => { setMoveTarget(''); setShowMoveDialog(true); }}>Перенести в обсуждение</button>
+            </div>
+          </div>
+        )}
         <div
           ref={messagesContainerRef}
           onScroll={event => {
@@ -454,7 +507,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
           {visible.length === 0 ? (
             <div className="grid min-h-full place-items-center">
               <p className="rounded-full bg-white px-4 py-2 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-                {term ? 'Сообщения не найдены' : 'Сообщений пока нет'}
+                {term ? 'Сообщения не найдены' : draft ? 'Новое обсуждение' : 'Сообщений пока нет'}
               </p>
             </div>
           ) : (
@@ -463,6 +516,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                   const parsedMessage = message.content;
                   const original = parsedMessage.replyTo === null ? undefined : byId.get(parsedMessage.replyTo);
                   const isOwnMessage = message.user_id === currentUserId;
+                  const canMoveMessage = isOwnMessage || canManageProject;
                   const isEditing = editingMessageId === message.id;
                   const isProcessing = processingMessageId === message.id;
                   const day = message.sentAt && dayFormat.format(message.sentAt);
@@ -487,6 +541,18 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                           event.currentTarget.querySelector<HTMLButtonElement>('[data-message-menu-trigger]')?.click();
                         }}
                         className={`group flex items-end gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-blue-500 ${isOwnMessage ? 'flex-row-reverse' : ''}`}>
+                        {selectedMessages !== null && canMoveMessage && (
+                          <input type="checkbox" className="size-4 shrink-0 self-center accent-blue-600"
+                            aria-label={`Выбрать сообщение №${message.id}`}
+                            checked={selectedMessages.includes(message.id)}
+                            onChange={event => {
+                              if (event.target.checked && selectedMessages.length >= 500) {
+                                notify('За один раз можно перенести до 500 сообщений');
+                                return;
+                              }
+                              setSelectedMessages(event.target.checked ? [...selectedMessages, message.id] : selectedMessages.filter(id => id !== message.id));
+                            }} />
+                        )}
                         {grouped ? <span className="w-8 shrink-0" aria-hidden="true" /> : (
                           <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-gray-200 text-sm font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
                             {message.user_id && !missingAvatars.includes(message.user_id) ? (
@@ -517,7 +583,12 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                                 <span className="font-semibold">{original.user_name || 'Пользователь'}: </span>
                                 {original.content.text || original.content.attachments[0]?.name || 'Вложение'}
                               </button>
-                            ) : <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Исходное сообщение удалено</p>
+                            ) : (
+                              <button type="button" className="mt-1 border-l-2 border-blue-500 px-2 text-left text-xs text-gray-600 hover:underline dark:text-gray-300"
+                                onClick={() => { if (parsedMessage.replyTo !== null) void openReplySource(parsedMessage.replyTo); }}>
+                                Перейти к исходному сообщению
+                              </button>
+                            )
                           )}
                           {isEditing ? (
                             <form className="mt-2" onSubmit={event => {
@@ -613,13 +684,15 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                             </div>
                           </div>
                         </div>
-                        {!isEditing && <MessageActions
+                        {!isEditing && selectedMessages === null && <MessageActions
                           own={isOwnMessage}
                           disabled={isProcessing}
                           text={parsedMessage.text}
                           onReply={() => { setReplyTo(message.id); textareaRef.current?.focus(); }}
                           onEdit={isOwnMessage ? () => startEditMessage(message) : undefined}
                           onDelete={isOwnMessage ? () => { void handleDeleteMessage(message.id); } : undefined}
+                          onContinue={() => onContinueDiscussion(message.id, `${author}: ${parsedMessage.text || parsedMessage.attachments[0]?.name || 'Вложение'}`)}
+                          onSelect={canMoveMessage ? () => setSelectedMessages([message.id]) : undefined}
                         />}
                       </article>
                     </div>
@@ -637,16 +710,21 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
               </p>
               {canJumpToLatest && <button type="button" className={chatButton} onClick={scrollToLatest}>К последним сообщениям ↓</button>}
             </div>
-            {reply && (
+            {(reply || (draft?.quote && replyTo !== null)) && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-md border-l-2 border-blue-500 bg-gray-50 px-3 py-1.5 text-sm dark:bg-gray-800">
                 <span className="min-w-0 truncate">
-                  <strong>Ответ {reply.user_name || 'пользователю'}</strong>
-                  <span className="ml-2 text-gray-600 dark:text-gray-300">{reply.content.text || reply.content.attachments[0]?.name}</span>
+                  {reply && <strong>Ответ {reply.user_name || 'пользователю'}</strong>}
+                  <span className="ml-2 text-gray-600 dark:text-gray-300">{reply ? reply.content.text || reply.content.attachments[0]?.name : draft?.quote}</span>
                 </span>
                 <button type="button" className={chatButton} aria-label="Отменить ответ" onClick={() => setReplyTo(null)}>×</button>
               </div>
             )}
             <form onSubmit={handleSendMessage} className="rounded-2xl border border-gray-300 bg-white shadow-sm focus-within:border-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:focus-within:border-blue-500">
+              {draft && (
+                <input value={draftTitle} onChange={event => setDraftTitle(event.target.value)} maxLength={discussionTitleMaxLength}
+                  aria-label="Название обсуждения" placeholder="Название обсуждения (необязательно)"
+                  className="block w-full rounded-t-2xl border-b border-gray-200 px-3 py-2 text-sm dark:border-gray-600 dark:text-gray-100" />
+              )}
               {selectedFiles.length > 0 && (
                 <div className="flex max-h-24 flex-wrap gap-2 overflow-auto px-3 pt-2">
                   {selectedFiles.map((attachment, index) => (
@@ -776,6 +854,36 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
         )}
       </aside>
 
+      {showMoveDialog && selectedMessages !== null && (
+        <DiscussionFormDialog title="Перенести сообщения" submitLabel="Перенести" onCancel={() => setShowMoveDialog(false)}
+          onSubmit={async data => {
+            const target = String(data.get('destination') ?? '');
+            const destination = target === 'new'
+              ? { title: String(data.get('title') ?? '') }
+              : { id: target === 'general' ? null : Number(target) };
+            const id = await moveProjectDiscussionMessages(projectId, discussionId, selectedMessages, destination);
+            setSelectedMessages(null);
+            onDiscussionsChanged();
+            onOpenDiscussion(id);
+            notify('Сообщения перенесены', 'success');
+          }}>
+          <label className="grid gap-1 text-sm">Куда перенести
+            <select name="destination" value={moveTarget} onChange={event => setMoveTarget(event.target.value)} required className={discussionFieldClass}>
+              <option value="" disabled>Выберите обсуждение</option>
+              <option value="new">Новое обсуждение</option>
+              {discussionId !== null && <option value="general">Общий чат проекта</option>}
+              {discussions.filter(topic => topic.id !== discussionId).map(topic => (
+                <option key={topic.id} value={topic.id}>{topic.title}</option>
+              ))}
+            </select>
+          </label>
+          {moveTarget === 'new' && (
+            <label className="grid gap-1 text-sm">Название
+              <input name="title" maxLength={discussionTitleMaxLength} required className={discussionFieldClass} />
+            </label>
+          )}
+        </DiscussionFormDialog>
+      )}
       {feedbackDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 px-4 backdrop-blur-sm">
           <div

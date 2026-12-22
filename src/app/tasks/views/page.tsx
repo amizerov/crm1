@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { parseTaskId, taskBoardPath } from '@/lib/taskLinks';
+import { projectDiscussionPath } from './project/discussionLinks';
 
 export const metadata = {
   title: 'Задачи - TMS, RCC',
@@ -15,12 +16,15 @@ export const metadata = {
 };
 
 export default async function TasksPage({ searchParams }: {
-  searchParams: Promise<{ task?: string | string[] }>;
+  searchParams: Promise<{ task?: string | string[]; discussion?: string | string[] }>;
 }) {
-  const initialTaskId = parseTaskId((await searchParams).task);
+  const params = await searchParams;
+  const initialTaskId = parseTaskId(params.task);
+  const initialDiscussionId = parseTaskId(params.discussion);
   const currentUser = await getCurrentUser();
   if (!currentUser) {
-    redirect(initialTaskId ? `/login?returnTo=${encodeURIComponent(taskBoardPath(initialTaskId))}` : '/login');
+    const destination = initialTaskId ? taskBoardPath(initialTaskId) : initialDiscussionId ? projectDiscussionPath(initialDiscussionId) : null;
+    redirect(destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }
 
   // Проверяем наличие необходимых данных
@@ -131,6 +135,7 @@ export default async function TasksPage({ searchParams }: {
   return (
     <TaskViewLayout
       initialTaskId={initialTaskId}
+      initialDiscussionId={initialDiscussionId}
       helpContent={helpContent}
       userCompanies={userCompanies}
       currentUserId={currentUser.id}

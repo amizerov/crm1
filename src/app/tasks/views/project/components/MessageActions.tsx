@@ -12,18 +12,22 @@ interface MessageActionsProps {
   onReply: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  onContinue?: () => void;
+  onSelect?: () => void;
 }
 
-function ActionIcon({ type }: { type: 'reply' | 'copy' | 'edit' | 'delete' }) {
+function ActionIcon({ type }: { type: 'reply' | 'copy' | 'edit' | 'delete' | 'continue' | 'select' }) {
   return <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {type === 'reply' && <path d="m9 10 5-5M9 10l5 5M9 10h7a5 5 0 0 1 5 5v4" />}
     {type === 'copy' && <><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" /></>}
     {type === 'edit' && <><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" /><path d="m17 3 4 4-10 10-5 1 1-5L17 3Z" /></>}
     {type === 'delete' && <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></>}
+    {type === 'continue' && <path d="M4 5h16v11H9l-5 4zm5 5h6m-3-3v6" />}
+    {type === 'select' && <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8 12 3 3 5-6" /></>}
   </svg>;
 }
 
-export default function MessageActions({ own, disabled, text, onReply, onEdit, onDelete }: MessageActionsProps) {
+export default function MessageActions({ own, disabled, text, onReply, onEdit, onDelete, onContinue, onSelect }: MessageActionsProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -68,6 +72,8 @@ export default function MessageActions({ own, disabled, text, onReply, onEdit, o
       catch { notify('Не удалось скопировать текст сообщения', 'error'); }
     } }] : []),
     ...(onEdit ? [{ label: 'Редактировать', icon: 'edit' as const, action: onEdit, disabled }] : []),
+    ...(onContinue ? [{ label: 'Продолжить в отдельном обсуждении', icon: 'continue' as const, action: onContinue, disabled }] : []),
+    ...(onSelect ? [{ label: 'Выбрать для переноса', icon: 'select' as const, action: onSelect, disabled }] : []),
     ...(onDelete ? [{ label: 'Удалить сообщение', icon: 'delete' as const, action: onDelete, disabled }] : []),
   ];
 

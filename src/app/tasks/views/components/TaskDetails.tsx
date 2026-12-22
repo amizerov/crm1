@@ -65,12 +65,15 @@ interface TaskDetailsPanelProps {
   onMovedToRoot?: (taskId: number) => void;
   subtaskCounts?: SubtaskCounts;
   onOpenSubtasks?: () => void;
+  onOpenDiscussion?: () => void;
+  onLinkDiscussion?: () => void;
+  discussionPending?: boolean;
   today: number;
   completedStatuses: ReadonlySet<number>;
   dependencyPanel: Omit<TaskDependenciesTabProps, 'taskId'>;
 }
 
-export default function TaskDetailsPanel({ task: initialTask, initialTab = 'details', currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, onMovedToRoot, subtaskCounts, onOpenSubtasks, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
+export default function TaskDetailsPanel({ task: initialTask, initialTab = 'details', currentUserId, onClose, onTaskUpdated, onDescriptionSaved, onTaskDeleted, onMovedToRoot, subtaskCounts, onOpenSubtasks, onOpenDiscussion, onLinkDiscussion, discussionPending, today, completedStatuses, dependencyPanel }: TaskDetailsPanelProps) {
   const requestConfirmation = useConfirmation();
 
 
@@ -624,6 +627,9 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
             taskTypes={taskTypes}
             subtaskCounts={subtaskCounts}
             onOpenSubtasks={onOpenSubtasks ? handleOpenSubtasks : undefined}
+            onOpenDiscussion={onOpenDiscussion}
+            onLinkDiscussion={onLinkDiscussion}
+            discussionPending={discussionPending}
             today={today}
             isCompleted={completedStatuses.has(task.statusId)}
             onFormDataChange={setFormData}

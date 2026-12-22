@@ -39,8 +39,9 @@ interface ProjectMessageRecord {
 }
 
 // Получение сообщений чата проекта
-export async function getProjectMessages(projectId: number): Promise<ProjectMessage[]> {
+export async function getProjectMessages(projectId: number, discussionId: number | null = null): Promise<ProjectMessage[]> {
   await requireApprovedUser();
+  if (discussionId !== null && (!Number.isInteger(discussionId) || discussionId < 1 || discussionId > 2147483647)) return [];
   try {
     const currentUser = await getCurrentUser();
     
@@ -48,7 +49,7 @@ export async function getProjectMessages(projectId: number): Promise<ProjectMess
       return [];
     }
 
-    const result = await query(`
+    const selectMessages = (useDiscussion: boolean): Promise<ProjectMessage[]> => query(`
       SELECT 
         pa.id,
         pa.project_id,
@@ -61,14 +62,22 @@ export async function getProjectMessages(projectId: number): Promise<ProjectMess
       JOIN Project p ON p.id = pa.project_id
       LEFT JOIN [Users] u ON pa.user_id = u.id
       WHERE pa.project_id = @projectId AND ${projectAccessCondition('@userId')}
+        ${useDiscussion ? 'AND (pa.discussionId = @discussionId OR (pa.discussionId IS NULL AND @discussionId IS NULL))' : ''}
       ORDER BY pa.dtc ASC, pa.id ASC
     `, {
       projectId,
-      userId: currentUser.id
+      userId: currentUser.id,
+      discussionId,
     });
-
-    const messages = (result as any).recordset || result;
-    return messages;
+    try {
+      return await selectMessages(true);
+    } catch (error) {
+      // The general chat remains available while the migration is being rolled out.
+      if (discussionId === null && error instanceof Error && 'number' in error && error.number === 207) {
+        return await selectMessages(false);
+      }
+      throw error;
+    }
   } catch (error) {
     console.error('Ошибка при получении сообщений проекта:', error);
     return [];
@@ -76,7 +85,12 @@ export async function getProjectMessages(projectId: number): Promise<ProjectMess
 }
 
 // Добавление сообщения в чат проекта
-export async function addProjectMessage(projectId: number, message: string, replyTo?: number): Promise<void> {
+export async function addProjectMessage(
+  projectId: number,
+  message: string,
+  replyTo?: number,
+  target?: { discussionId: number } | { title: string },
+): Promise<number | null> {
   await requireApprovedUser();
   try {
     const currentUser = await getCurrentUser();
@@ -98,30 +112,60 @@ export async function addProjectMessage(projectId: number, message: string, repl
       throw new Error('Некорректное сообщение для ответа');
     }
     const description = buildMessageDescription(parsed.text, parsed.attachments, replyTo);
-    const [savedMessage] = await query(`
+    const title = target && 'title' in target && typeof target.title === 'string' ? target.title.trim() : null;
+    const discussionId = target && 'discussionId' in target ? target.discussionId : null;
+    if (target && (discussionId === null
+      ? !title || title.length > 160
+      : !Number.isInteger(discussionId) || discussionId < 1 || discussionId > 2147483647)) {
+      throw new Error('Проверьте название обсуждения');
+    }
+    const params = { projectId, userId: currentUser.id, message: description, replyTo: replyTo ?? null };
+    const [savedMessage] = target ? await query(`
+      SET XACT_ABORT ON;
+      BEGIN TRY
+        BEGIN TRANSACTION;
+        DECLARE @targetId INT = @discussionId, @messageId INT;
+        IF NOT EXISTS (
+          SELECT 1 FROM Project p WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
+            AND (@replyTo IS NULL OR EXISTS (SELECT 1 FROM ProjectActions pa WHERE pa.project_id = p.id AND pa.id = @replyTo))
+        ) THROW 51030, N'Проект или сообщение для ответа недоступны', 1;
+        IF @targetId IS NULL
+        BEGIN
+          INSERT INTO ProjectDiscussion (projectId, title, createdBy) VALUES (@projectId, @title, @userId);
+          SET @targetId = CONVERT(INT, SCOPE_IDENTITY());
+        END;
+        IF NOT EXISTS (SELECT 1 FROM ProjectDiscussion WHERE id = @targetId AND projectId = @projectId)
+          THROW 51030, N'Обсуждение недоступно', 1;
+        INSERT INTO ProjectActions (project_id, user_id, description, dtc, discussionId)
+        VALUES (@projectId, @userId, @message, GETDATE(), @targetId);
+        SET @messageId = CONVERT(INT, SCOPE_IDENTITY());
+        COMMIT TRANSACTION;
+        SELECT @messageId AS id, @targetId AS discussionId;
+      END TRY
+      BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+      END CATCH;
+    `, { ...params, title, discussionId }) : await query(`
       INSERT INTO ProjectActions (project_id, user_id, description, dtc)
       OUTPUT INSERTED.id
       SELECT p.id, @userId, @message, GETDATE()
       FROM Project p
       WHERE p.id = @projectId AND ${projectAccessCondition('@userId')}
         AND (@replyTo IS NULL OR EXISTS (SELECT 1 FROM ProjectActions pa WHERE pa.project_id = p.id AND pa.id = @replyTo))
-    `, {
-      projectId,
-      userId: currentUser.id,
-      message: description,
-      replyTo: replyTo ?? null,
-    });
+    `, params);
     if (!savedMessage) throw new Error(replyTo ? 'Проект или сообщение для ответа недоступны' : 'Проект недоступен');
 
     notifyProjectMessagesChanged(projectId);
     const author = currentUser.nicName || currentUser.fullName || currentUser.login;
     after(async () => {
       try {
-        await emailProjectMessage(projectId, currentUser.id, author, description);
+        await emailProjectMessage(projectId, currentUser.id, author, description, savedMessage.discussionId);
       } catch (error) {
         console.error('Ошибка рассылки сообщения проекта', { projectId, messageId: savedMessage.id, error });
       }
     });
+    return savedMessage.discussionId ?? null;
   } catch (error) {
     console.error('Ошибка при добавлении сообщения:', error);
     throw error;
@@ -160,7 +204,7 @@ async function loadProjectEmailImages(projectId: number, userId: number, paths: 
   } satisfies EmailAttachment));
 }
 
-async function emailProjectMessage(projectId: number, userId: number, author: string, description: string) {
+async function emailProjectMessage(projectId: number, userId: number, author: string, description: string, discussionId?: number) {
   const users = await query(`
     SELECT p.projectName, u.id, u.email, u.isAprooved, u.isVerified
     FROM Project p
@@ -191,7 +235,7 @@ async function emailProjectMessage(projectId: number, userId: number, author: st
     text,
     names.length ? `Вложения в чате: ${names.join(', ')}` : '',
   ].filter(Boolean);
-  const crmUrl = appUrl ? `${appUrl}/tasks/views` : '';
+  const crmUrl = appUrl ? `${appUrl}/tasks/views${discussionId ? `?discussion=${discussionId}` : ''}` : '';
   const body = [...bodyParts, crmUrl ? `Открыть CRM: ${crmUrl}` : ''].filter(Boolean).join('\n\n');
   const html = images.length ? [
     ...bodyParts.map(part => `<p>${escapeEmailHtml(part).replace(/\r?\n/g, '<br>')}</p>`),
@@ -365,8 +409,7 @@ async function getOwnedMessage(
     userId,
   });
 
-  const queryResult = (result as any).recordset || result;
-  return queryResult && queryResult.length > 0 ? queryResult[0] : null;
+  return result[0] ?? null;
 }
 
 async function deleteProjectDocumentByPath(projectId: number, userId: number, filePath: string) {

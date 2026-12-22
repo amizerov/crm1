@@ -29,3 +29,13 @@
     opacity: 1;
   }
 }
+
+.discussionList {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.discussionList:hover,
+.discussionList:focus-within {
+  scrollbar-color: var(--color-gray-400) transparent;
+}

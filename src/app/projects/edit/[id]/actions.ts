@@ -25,6 +25,10 @@ export async function deleteProject(id: number): Promise<{
    DELETE FROM Project_Employee WHERE projectId=@id;
    DELETE FROM StatusTask WHERE projectId=@id;
    DELETE FROM TaskTypes WHERE projectId=@id;
+   IF OBJECT_ID(N'dbo.ProjectDiscussionTask', N'U') IS NOT NULL
+     EXEC sp_executesql N'DELETE link FROM dbo.ProjectDiscussionTask link
+       JOIN dbo.ProjectDiscussion discussion ON discussion.id = link.discussionId WHERE discussion.projectId = @projectId',
+       N'@projectId INT', @projectId = @id;
    DELETE FROM Project WHERE id=@id;
    COMMIT; END TRY BEGIN CATCH IF XACT_STATE()<>0 ROLLBACK; THROW; END CATCH;`, { id, userId });
         revalidatePath('/projects');

@@ -16,6 +16,9 @@ import TaskGanttDiagram from './gantt/TaskGanttDiagram';
 import InboxView from './inbox/InboxView';
 import ProjectView from './project/ProjectView';
 import Discussion from './project/components/Discussion';
+import DiscussionFormDialog, { discussionFieldClass } from './project/components/DiscussionFormDialog';
+import { assignProjectDiscussionToTask, getProjectDiscussionLocation, getProjectDiscussions, type ProjectDiscussion } from './project/actions/projectDiscussions';
+import { projectDiscussionPath } from './project/discussionLinks';
 import type { TaskViewMode } from '../types';
 import { createProjectStatus, type StatusTask } from '@/app/projects/actions/statusActions';
 import { filterKanbanTasks, filterTasksByEmployees } from '@/lib/taskFilters';
@@ -61,6 +64,7 @@ interface UserCompany {
 
 interface TaskViewLayoutProps {
   initialTaskId?: number;
+  initialDiscussionId?: number;
   helpContent: string;
   currentUserName: string;
   currentEmployeeIds: number[];
@@ -73,6 +77,7 @@ interface TaskViewLayoutProps {
 
 export default function TaskViewLayout({ 
   initialTaskId,
+  initialDiscussionId,
   helpContent,
   currentUserName,
   currentEmployeeIds,
@@ -121,6 +126,38 @@ export default function TaskViewLayout({
   
   // Состояние UI
   const [currentView, setCurrentView] = useState<TaskViewMode>('desk'); // ✅ Канбан по умолчанию
+  const [conversation, setConversation] = useState<{
+    projectId: number;
+    id: number | null;
+    draft?: { key: number; replyTo?: number; quote?: string };
+    messageId?: number;
+  } | null>(null);
+  const [discussionData, setDiscussionData] = useState<{ projectId: number; topics: ProjectDiscussion[] } | null>(null);
+  const discussionRequest = useRef(0);
+  const draftKey = useRef(0);
+  const [taskToLink, setTaskToLink] = useState<number | null>(null);
+  const [openingTaskDiscussion, setOpeningTaskDiscussion] = useState(false);
+  const currentConversation = conversation?.projectId === selectedProjectId ? conversation : null;
+  const discussions = discussionData?.projectId === selectedProjectId ? discussionData.topics : [];
+  const activeDiscussion = discussions.find(topic => topic.id === currentConversation?.id);
+
+  const refreshDiscussions = useCallback(async () => {
+    if (!selectedProjectId) return;
+    const request = ++discussionRequest.current;
+    try {
+      const topics = await getProjectDiscussions(selectedProjectId);
+      if (request === discussionRequest.current) setDiscussionData({ projectId: selectedProjectId, topics });
+    } catch (error) {
+      console.error('Ошибка загрузки обсуждений:', error);
+    }
+  }, [selectedProjectId]);
+
+  useEffect(() => {
+    if (!selectedProjectId) return;
+    const initial = window.setTimeout(() => { void refreshDiscussions(); }, 0);
+    const timer = window.setInterval(() => { void refreshDiscussions(); }, 20000);
+    return () => { window.clearTimeout(initial); window.clearInterval(timer); };
+  }, [selectedProjectId, refreshDiscussions]);
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [isLeftPanelVisible, setIsLeftPanelVisible] = useState<boolean>(true);
 
@@ -300,7 +337,7 @@ export default function TaskViewLayout({
 
   // Задача из ссылки имеет приоритет перед сохранённым видом и фильтрами.
   useEffect(() => {
-    const context = JSON.stringify([currentUserId, initialTaskId, userCompanies.map(company => company.id)]);
+    const context = JSON.stringify([currentUserId, initialTaskId, initialDiscussionId, userCompanies.map(company => company.id)]);
     // Обновление серверных данных не должно заново открывать уже закрытую задачу.
     if (initializedContext.current === context) return;
     let active = true;
@@ -321,6 +358,22 @@ export default function TaskViewLayout({
             return;
           } catch (error) {
             if (active) notify(error instanceof Error ? error.message : 'Не удалось открыть задачу');
+          }
+        }
+        if (initialDiscussionId && !initialTaskId) {
+          try {
+            const location = await getProjectDiscussionLocation(initialDiscussionId);
+            if (!location) throw new Error('Обсуждение недоступно');
+            const { companyId, projectId } = location;
+            await loadDataForCompany(companyId, String(projectId), () => active);
+            if (!active) return;
+            setSelectedCompanyId(companyId);
+            setConversation({ projectId, id: initialDiscussionId });
+            setCurrentView('discussion');
+            loaded = true;
+            return;
+          } catch {
+            if (active) notify('Не удалось открыть обсуждение');
           }
         }
         if (!active) return;
@@ -345,7 +398,7 @@ export default function TaskViewLayout({
     };
     initializeFromStorage();
     return () => { active = false; };
-  }, [initialTaskId, currentUserId, initialCompanyId, userCompanies, handleOpenInboxTask, loadDataForCompany]);
+  }, [initialTaskId, initialDiscussionId, currentUserId, initialCompanyId, userCompanies, handleOpenInboxTask, loadDataForCompany]);
 
   // Обработчики изменений (БЕЗ перерисовки всего компонента)
   const handleViewChange = (view: TaskViewMode) => {
@@ -354,9 +407,44 @@ export default function TaskViewLayout({
     localStorage.setItem('taskView', view);
     // Автоматически закрываем панель деталей задачи при смене вида
     setSelectedTask(null);
+    if (view !== 'discussion') {
+      setConversation(null);
+      if (new URLSearchParams(window.location.search).has('discussion')) window.history.replaceState(null, '', '/tasks/views');
+    }
+  };
+
+  const openDiscussion = (id: number | null, messageId?: number) => {
+    if (activeProject.current !== selectedProjectId) return;
+    setConversation({ projectId: selectedProjectId, id, messageId });
+    handleViewChange('discussion');
+    window.history.replaceState(null, '', id === null ? '/tasks/views' : projectDiscussionPath(id));
+  };
+
+  const composeDiscussion = (replyTo?: number, quote?: string) => {
+    openDiscussion(null);
+    setConversation({ projectId: selectedProjectId, id: null, draft: { key: ++draftKey.current, replyTo, quote } });
+  };
+
+  const openTaskDiscussion = async (taskId: number, discussionId?: number) => {
+    if (openingTaskDiscussion) return;
+    setOpeningTaskDiscussion(true);
+    try {
+      const id = await assignProjectDiscussionToTask(selectedProjectId, taskId, discussionId);
+      if (activeProject.current !== selectedProjectId) return;
+      openDiscussion(id);
+      void refreshDiscussions();
+    } catch (error) {
+      if (discussionId !== undefined) throw error;
+      notify('Не удалось открыть обсуждение задачи');
+    } finally {
+      setOpeningTaskDiscussion(false);
+    }
   };
 
   const handleCompanyChange = async (companyId: number) => {
+    setConversation(null);
+    setTaskToLink(null);
+    if (new URLSearchParams(window.location.search).has('discussion')) window.history.replaceState(null, '', '/tasks/views');
     setKanbanParentId(undefined);
     setSelectedCompanyId(companyId);
     setSelectedProjectId(0);
@@ -376,6 +464,9 @@ export default function TaskViewLayout({
   };
 
   const handleProjectChange = async (projectId: number) => {
+    setConversation(null);
+    setTaskToLink(null);
+    if (new URLSearchParams(window.location.search).has('discussion')) window.history.replaceState(null, '', '/tasks/views');
     setKanbanParentId(undefined);
     // Автоматически закрываем панель деталей задачи при смене проекта
     setSelectedTask(null);
@@ -552,7 +643,38 @@ export default function TaskViewLayout({
       case 'discussion':
         return (
           <div className="flex min-h-0 flex-1 flex-col p-4">
-            <Discussion key={selectedProjectId} projectId={selectedProjectId} currentUserId={currentUserId} />
+            {currentConversation?.id && activeDiscussion && (
+              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h2 className="min-w-0 wrap-anywhere text-sm font-semibold text-gray-900 dark:text-gray-100">{activeDiscussion.title}</h2>
+                {activeDiscussion.taskIds.map(id => (
+                  <button type="button" key={id}
+                    className="text-sm text-blue-700 hover:underline dark:text-blue-300"
+                    onClick={() => {
+                      void handleOpenInboxTask(id)
+                        .then(() => {
+                          setConversation(null);
+                          window.history.replaceState(null, '', '/tasks/views');
+                        })
+                        .catch(() => notify('Задача недоступна'));
+                    }}>
+                    #{id} {projectTasks.find(task => task.id === id)?.taskName ?? 'Открыть задачу'}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Discussion
+              key={`${selectedProjectId}:${currentConversation?.draft ? `draft-${currentConversation.draft.key}` : currentConversation?.id ?? 'general'}`}
+              projectId={selectedProjectId}
+              currentUserId={currentUserId}
+              discussionId={currentConversation?.id ?? null}
+              draft={currentConversation?.draft}
+              focusedMessageId={currentConversation?.messageId}
+              discussions={discussions}
+              canManageProject={Boolean(canManageProject)}
+              onOpenDiscussion={openDiscussion}
+              onContinueDiscussion={composeDiscussion}
+              onDiscussionsChanged={refreshDiscussions}
+            />
           </div>
         );
       default:
@@ -593,6 +715,16 @@ export default function TaskViewLayout({
             onToggleMyTasks={toggleMyTasks}
             unreadCount={unreadCount}
             onCloseTaskDetails={() => setSelectedTask(null)}
+            discussionNavigation={projectAvailable ? {
+              projectId: selectedProjectId,
+              discussions,
+              tasks: projectTasks,
+              activeId: currentView === 'discussion' ? currentConversation?.draft ? 'draft' : currentConversation?.id ?? undefined : undefined,
+              generalActive: currentView === 'discussion' && !currentConversation?.draft && !currentConversation?.id,
+              onOpen: openDiscussion,
+              onNew: () => composeDiscussion(),
+              onChanged: () => { void refreshDiscussions(); },
+            } : undefined}
           />
         )}
 
@@ -624,6 +756,10 @@ export default function TaskViewLayout({
             },
           }}
           onOpenSubtasks={currentView === 'desk' ? () => openSubtaskBoard(selectedTask.id) : undefined}
+          onOpenDiscussion={() => { void openTaskDiscussion(selectedTask.id); }}
+          discussionPending={openingTaskDiscussion}
+          onLinkDiscussion={discussions.length > 0 && !discussions.some(topic => topic.taskIds.includes(selectedTask.id))
+            ? () => setTaskToLink(selectedTask.id) : undefined}
           onClose={handleClosePanel}
           onTaskUpdated={handleRefreshTasks}
           onDescriptionSaved={handleDescriptionSaved}
@@ -634,6 +770,21 @@ export default function TaskViewLayout({
             setSelectedTask(previous => previous?.id === taskId ? { ...previous, parentId: undefined } : previous);
           }}
         />
+      )}
+      {taskToLink !== null && (
+        <DiscussionFormDialog title="Привязать задачу к обсуждению" submitLabel="Привязать"
+          onCancel={() => setTaskToLink(null)}
+          onSubmit={async data => {
+            await openTaskDiscussion(taskToLink, Number(data.get('discussionId')));
+            notify('Задача привязана', 'success');
+          }}>
+          <label className="grid gap-1 text-sm">Обсуждение
+            <select name="discussionId" defaultValue="" required className={discussionFieldClass}>
+              <option value="" disabled>Выберите обсуждение</option>
+              {discussions.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+            </select>
+          </label>
+        </DiscussionFormDialog>
       )}
     </div>
   );
