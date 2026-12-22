@@ -64,6 +64,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
   const [typing, setTyping] = useState<Record<number, { name: string; until: number }>>({});
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrls = useRef(new Set<string>());
   const uploadedFiles = useRef(new WeakMap<File, DiscussionAttachment>());
@@ -230,6 +231,13 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
     if (jumpTo === null) return;
     document.getElementById(`project-message-${projectId}-${jumpTo.id}`)?.focus();
   }, [jumpTo, projectId]);
+
+  useEffect(() => {
+    if (editingMessageId === null) return;
+    const editor = editTextareaRef.current;
+    editor?.focus({ preventScroll: true });
+    editor?.form?.scrollIntoView({ block: 'nearest' });
+  }, [editingMessageId]);
 
   function publishTyping(active: boolean) {
     void fetch(`/api/projects/${projectId}/messages/stream`, {
@@ -488,7 +496,7 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                             ) : author.charAt(0).toUpperCase()}
                           </span>
                         )}
-                        <div className={`min-w-0 max-w-[calc(100%-7.5rem)] rounded-2xl border px-3 py-2 sm:max-w-[76%] ${isOwnMessage
+                        <div className={`min-w-0 rounded-2xl border px-3 py-2 ${isEditing ? 'flex-1' : 'max-w-[calc(100%-7.5rem)] sm:max-w-[76%]'} ${isOwnMessage
                           ? 'rounded-br-md border-blue-200 bg-blue-100 dark:border-blue-800 dark:bg-blue-950'
                           : 'rounded-bl-md border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'}`}>
                           {!grouped && (
@@ -512,14 +520,31 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                             ) : <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Исходное сообщение удалено</p>
                           )}
                           {isEditing ? (
-                            <div className="mt-2">
+                            <form className="mt-2" onSubmit={event => {
+                              event.preventDefault();
+                              if (!isProcessing) void handleUpdateMessage(message.id);
+                            }}>
                               <textarea
+                                ref={editTextareaRef}
+                                aria-label="Редактировать сообщение"
                                 value={editingText}
-                                onChange={(e) => setEditingText(e.target.value)}
-                                rows={3}
-                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                                readOnly={isProcessing}
+                                onChange={event => setEditingText(event.target.value)}
+                                onKeyDown={event => {
+                                  if (isProcessing || event.nativeEvent.isComposing) return;
+                                  if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    cancelEditMessage();
+                                  } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                                    event.preventDefault();
+                                    event.currentTarget.form?.requestSubmit();
+                                  }
+                                }}
+                                rows={6}
+                                className="block min-h-32 max-h-[45dvh] w-full resize-y overflow-y-auto field-sizing-content rounded-lg border border-gray-300 bg-white px-3 py-2 text-base leading-6 text-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-none supports-[field-sizing:content]:resize-none dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
                               />
-                              <div className="mt-2 flex justify-end gap-2">
+                              <div className="mt-2 flex flex-wrap justify-end gap-2">
                                 <button
                                   type="button"
                                   onClick={cancelEditMessage}
@@ -529,15 +554,14 @@ export default function Discussion({ projectId, currentUserId }: DiscussionProps
                                   Отмена
                                 </button>
                                 <button
-                                  type="button"
-                                  onClick={() => handleUpdateMessage(message.id)}
+                                  type="submit"
                                   disabled={isProcessing}
                                   className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
                                 >
                                   Сохранить
                                 </button>
                               </div>
-                            </div>
+                            </form>
                           ) : parsedMessage.text && (
                             <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100">
                               {parsedMessage.text}
