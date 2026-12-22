@@ -1,6 +1,6 @@
 'use client';
 
-import { MouseEvent } from 'react';
+import type { CSSProperties, MouseEvent } from 'react';
 import { getContrastTextColor } from '@/lib/colorContrast';
 import { getPriorityBadgeColor } from './taskUtils';
 import { formatShortTaskDate } from '../../taskDates';
@@ -73,15 +73,20 @@ export default function TaskCard({
       padding: '10px',
       boxShadow: isSelected
         ? '0 12px 22px -8px rgba(0, 0, 0, 0.35)'
-        : '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)',
+        : isCompleted
+          ? '0 1px 2px rgba(0, 0, 0, 0.06)'
+          : '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)',
       border: '2px solid #e5e7eb', // Всегда серый бордер
       cursor: 'pointer',
-      transition: 'box-shadow 0.2s, border-color 0.2s, opacity 0.2s',
       position: 'relative' as const,
       rotate: isSelected ? '3deg' : undefined,
       zIndex: isSelected ? 1 : undefined,
       userSelect: 'none' as const
     };
+
+    if (isCompleted) {
+      return { ...baseStyle, '--task-type-color': task.typeColor || undefined } as CSSProperties;
+    }
 
     // Если есть тип задачи с цветом, используем его как фон
     if (task.typeColor) {
@@ -97,8 +102,12 @@ export default function TaskCard({
   };
 
   const cardStyle = getCardStyle();
-  const isCritical = task.priorityName === 'Караул';
+  const priorityName = isCompleted ? undefined : task.priorityName;
+  const isCritical = priorityName === 'Караул';
   const activeBlockers = isCompleted ? undefined : blockers;
+  const titlePadding = isUpdating
+    ? isCritical ? 'pr-12' : isCompleted ? 'pr-5' : 'pr-10'
+    : isCritical ? 'pr-7' : priorityName ? 'pr-5' : '';
 
   return (
     <div
@@ -108,7 +117,10 @@ export default function TaskCard({
       onClick={onClick}
       style={cardStyle}
       className={`
-        ${task.typeColor ? '' : 'bg-white dark:bg-gray-700'}
+        ${isCompleted
+          ? 'bg-[color-mix(in_srgb,var(--task-type-color,#f3f4f6)_20%,#f3f4f6)] dark:bg-[color-mix(in_srgb,var(--task-type-color,#1f2937)_15%,#1f2937)]'
+          : task.typeColor ? '' : 'bg-white dark:bg-gray-700'}
+        motion-safe:transition-[background-color,box-shadow,border-color,opacity] motion-safe:duration-[350ms,200ms,200ms,200ms]
         hover:shadow-md
         ${
           isDragged
@@ -125,18 +137,18 @@ export default function TaskCard({
         <span title="Приоритет: Караул" role="img" aria-label="Приоритет: Караул" className="absolute top-1 right-1.5">
           <PriorityFire className="size-7 text-lg" />
         </span>
-      ) : task.priorityName && (
+      ) : priorityName && (
         <span
-          title={`Приоритет: ${task.priorityName}`}
-          aria-label={`Приоритет: ${task.priorityName}`}
+          title={`Приоритет: ${priorityName}`}
+          aria-label={`Приоритет: ${priorityName}`}
           className="absolute top-2.5 right-2.5 h-3 w-3 rounded-full ring-2 ring-white shadow-sm"
-          style={{ backgroundColor: getPriorityBadgeColor(task.priorityName) }}
+          style={{ backgroundColor: getPriorityBadgeColor(priorityName) }}
         />
       )}
 
       {/* Индикатор обновления */}
       {isUpdating && (
-        <div className={`absolute top-2 ${isCritical ? 'right-9' : 'right-7'}`}>
+        <div className={`absolute top-2 ${isCritical ? 'right-9' : isCompleted ? 'right-2' : 'right-7'}`}>
           <div className="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
         </div>
       )}
@@ -144,14 +156,19 @@ export default function TaskCard({
       {/* Название задачи */}
       <h4
         title={task.taskName}
-        className={`m-0 mb-1.5 text-[13px] leading-[18px] font-medium line-clamp-3 break-words ${isUpdating ? (isCritical ? 'pr-12' : 'pr-10') : isCritical ? 'pr-7' : task.priorityName ? 'pr-5' : ''} ${task.typeColor ? '' : 'text-gray-900 dark:text-gray-100'}`}
+        className={`m-0 mb-1.5 text-[13px] leading-[18px] font-medium line-clamp-3 break-words ${titlePadding} ${isCompleted ? 'text-gray-700 dark:text-gray-200' : task.typeColor ? '' : 'text-gray-900 dark:text-gray-100'}`}
       >
         {task.taskName}
       </h4>
 
       {/* Номер и исполнитель */}
-      <div className={`flex items-center gap-2 text-[11px] leading-4 ${task.typeColor ? '' : 'text-gray-600 dark:text-gray-400'}`}>
+      <div className={`flex items-center gap-2 text-[11px] leading-4 ${isCompleted || !task.typeColor ? 'text-gray-600 dark:text-gray-400' : ''}`}>
         <span className="shrink-0">#{task.id}</span>
+        {isCompleted && (
+          <span className="shrink-0 font-medium text-green-700 dark:text-green-300">
+            <span aria-hidden="true">✓ </span>Завершена
+          </span>
+        )}
         {task.executorName && (
           <div className="ml-auto flex min-w-0 items-center gap-1" title={task.executorName}>
             <span>👤</span>
@@ -161,7 +178,7 @@ export default function TaskCard({
       </div>
 
       {(task.startDate || task.dedline || onOpenSubtasks || Boolean(activeBlockers?.length)) && (
-        <div className={`mt-1 flex flex-nowrap items-center gap-1 text-[10px] leading-3 ${task.typeColor ? '' : 'text-gray-500 dark:text-gray-400'}`}>
+        <div className={`mt-1 flex flex-nowrap items-center gap-1 text-[10px] leading-3 ${isCompleted ? 'text-gray-600 dark:text-gray-400' : task.typeColor ? '' : 'text-gray-500 dark:text-gray-400'}`}>
           {(task.startDate || task.dedline) && (
             <div className="flex shrink-0 items-center gap-1 whitespace-nowrap tracking-tight tabular-nums">
               {task.startDate && (
