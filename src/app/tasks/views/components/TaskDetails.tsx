@@ -4,7 +4,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import { useConfirmation } from '@/components/ConfirmationProvider';
 import { taskDateForSave, taskDateInput } from '../taskDates';
 import Link from 'next/link';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { updateTaskFromKanban } from '../../actions/updateTaskFromKanban';
 import { deleteTaskFromKanban } from '../../actions/deleteTaskFromKanban';
 import { getTaskStatuses } from '../../actions/getTaskStatuses';
@@ -17,6 +17,7 @@ import { getTaskChecklist, ChecklistItem } from '../../actions/taskChecklist';
 import { getTaskTypes } from '../actions/taskTypes';
 import TaskDetailsTab from './TaskDetailsTab';
 import TaskActionsTab from './TaskActionsTab';
+import ChecklistPendingBadge from './ChecklistPendingBadge';
 import TaskDocumentsTab from './TaskDocumentsTab';
 import { getTaskDocuments } from '../../actions/taskDocuments';
 import TaskHistoryTab from './TaskHistoryTab';
@@ -25,6 +26,7 @@ import { type TaskDependenciesTabProps } from './TaskDependenciesTab';
 
 type TabType = 'details' | 'actions' | 'documents' | 'history' | 'dependencies';
 const emptyTaskActions: TaskAction[] = [];
+const emptyChecklist: ChecklistItem[] = [];
 
 interface Task {
   id: number;
@@ -151,9 +153,34 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
     ? employeeOptions.list : [];
   const [taskTypes, setTaskTypes] = useState<Array<{id: number; projectId: number; typeName: string; typeOrder: number; typeColor: string | null}>>([]);
   const [taskActions, setTaskActions] = useState<{ taskId: number; actions: TaskAction[] }>();
-  const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
+  const [taskChecklist, setTaskChecklist] = useState<{ taskId: number; items: ChecklistItem[] }>();
+  const checklistScope = useRef<{ taskId: number; request: number } | null>(null);
+  const checklist = taskChecklist?.taskId === task.id ? taskChecklist.items : emptyChecklist;
+  const pendingChecklistCount = checklist.filter(item => !item.isCompleted).length;
   const [isPending, startTransition] = useTransition();
   const [isSaving, setIsSaving] = useState(false);
+
+  const refreshChecklist = useCallback(async (taskId: number) => {
+    const scope = checklistScope.current;
+    if (scope?.taskId !== taskId) return;
+    const request = ++scope.request;
+    const items = await getTaskChecklist(taskId);
+    if (checklistScope.current === scope && request === scope.request) {
+      setTaskChecklist({ taskId, items });
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    checklistScope.current = { taskId: task.id, request: 0 };
+    void refreshChecklist(task.id).catch(() => {
+      if (active) notify('Не удалось загрузить чеклист.');
+    });
+    return () => {
+      active = false;
+      checklistScope.current = null;
+    };
+  }, [task.id, refreshChecklist]);
 
   useEffect(() => {
     if (activeTab !== 'actions') return;
@@ -170,10 +197,9 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
   useEffect(() => {
     let active = true;
     const loadData = async () => {
-      const [statusesData, prioritiesData, checklistData, taskTypesData, employeesData] = await Promise.all([
+      const [statusesData, prioritiesData, taskTypesData, employeesData] = await Promise.all([
         getTaskStatuses(task.projectId),
         getPriorities(),
-        getTaskChecklist(task.id),
         task.projectId ? getTaskTypes(task.projectId) : Promise.resolve([]),
         task.projectId ? getProjectExecutors(task.projectId)
           : task.companyId ? getEmployeesByCompany(task.companyId) : getEmployees()
@@ -181,7 +207,6 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
       if (!active) return;
       setStatuses(statusesData);
       setPriorities(prioritiesData);
-      setChecklist(checklistData);
       setTaskTypes(taskTypesData);
       setEmployeeOptions({ taskId: task.id, projectId: task.projectId, list: employeesData });
     };
@@ -448,6 +473,7 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
             `}
           >
             Действия
+            {activeTab !== 'actions' && <ChecklistPendingBadge count={pendingChecklistCount} />}
           </button>
           <button
             onClick={() => setActiveTab('documents')}
@@ -652,17 +678,17 @@ export default function TaskDetailsPanel({ task: initialTask, initialTab = 'deta
             taskId={task.id}
             currentUserId={currentUserId}
             initialActions={taskActions?.taskId === task.id ? taskActions.actions : emptyTaskActions}
-            initialChecklist={checklist}
+            checklist={checklist}
+            pendingChecklistCount={pendingChecklistCount}
             initialSubtab={initialTab === 'dependencies' ? 'dependencies' : initialTab === 'actions' ? 'comments' : 'checklist'}
             dependencyPanel={dependencyPanel}
             onActionsUpdate={async (refreshFiles) => {
-              const [newActions, newChecklist, documents] = await Promise.all([
+              const [newActions, documents] = await Promise.all([
                 getTaskActions(task.id),
-                getTaskChecklist(task.id),
                 refreshFiles ? getTaskDocuments(task.id) : undefined,
+                refreshChecklist(task.id),
               ]);
               setTaskActions({ taskId: task.id, actions: newActions });
-              setChecklist(newChecklist);
               if (documents) setDocumentCount({ taskId: task.id, count: documents.length });
             }}
           />

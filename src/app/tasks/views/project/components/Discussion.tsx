@@ -18,6 +18,7 @@ import { clipboardImageFiles, isChatImageName, isChatImageType } from '../chatIm
 import { isProjectDocumentUrl } from '../documentPath';
 import styles from './Discussion.module.css';
 import MessageActions from './MessageActions';
+import DiscussionMarkdown from './DiscussionMarkdown';
 import DiscussionFormDialog, { discussionFieldClass } from './DiscussionFormDialog';
 import { getProjectMessageLocation, moveProjectDiscussionMessages, type ProjectDiscussion } from '../actions/projectDiscussions';
 import { discussionTitleMaxLength } from '../discussionLinks';
@@ -64,6 +65,7 @@ export default function Discussion({
   const [selectedFiles, setSelectedFiles] = useState<DraftAttachment[]>([]);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [showEditPreview, setShowEditPreview] = useState(false);
   const [processingMessageId, setProcessingMessageId] = useState<number | null>(null);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isLoading, setIsLoading] = useState(!draft);
@@ -397,6 +399,7 @@ export default function Discussion({
     const parsedMessage = parseMessageDescription(message.description);
     setEditingMessageId(message.id);
     setEditingText(parsedMessage.text);
+    setShowEditPreview(false);
   };
 
   const cancelEditMessage = () => {
@@ -562,7 +565,7 @@ export default function Discussion({
                             ) : author.charAt(0).toUpperCase()}
                           </span>
                         )}
-                        <div className={`min-w-0 rounded-2xl border px-3 py-2 ${isEditing ? 'flex-1' : 'max-w-[calc(100%-7.5rem)] sm:max-w-[76%]'} ${isOwnMessage
+                        <div className={`min-w-0 rounded-2xl border px-3 py-2 ${isEditing ? 'flex-1' : `${styles.messageBubble} max-w-[calc(100%-7.5rem)] sm:max-w-[76%]`} ${isOwnMessage
                           ? 'rounded-br-md border-blue-200 bg-blue-100 dark:border-blue-800 dark:bg-blue-950'
                           : 'rounded-bl-md border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'}`}>
                           {!grouped && (
@@ -599,6 +602,7 @@ export default function Discussion({
                                 ref={editTextareaRef}
                                 aria-label="Редактировать сообщение"
                                 value={editingText}
+                                hidden={showEditPreview}
                                 readOnly={isProcessing}
                                 onChange={event => setEditingText(event.target.value)}
                                 onKeyDown={event => {
@@ -615,7 +619,23 @@ export default function Discussion({
                                 rows={6}
                                 className="block min-h-32 max-h-[45dvh] w-full resize-y overflow-y-auto field-sizing-content rounded-lg border border-gray-300 bg-white px-3 py-2 text-base leading-6 text-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-none supports-[field-sizing:content]:resize-none dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
                               />
+                              {showEditPreview && (
+                                <div className="min-h-32 max-h-[45dvh] overflow-y-auto rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-800"
+                                  role="region" aria-label="Предпросмотр сообщения" tabIndex={0}>
+                                  {editingText.trim() ? <DiscussionMarkdown text={editingText} /> : (
+                                    <p className="text-sm text-gray-500 dark:text-gray-400">Нет текста для предпросмотра</p>
+                                  )}
+                                </div>
+                              )}
                               <div className="mt-2 flex flex-wrap justify-end gap-2">
+                                <button
+                                  type="button"
+                                  aria-pressed={showEditPreview}
+                                  onClick={() => setShowEditPreview(value => !value)}
+                                  className="mr-auto rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700 dark:aria-pressed:bg-blue-950 dark:aria-pressed:text-blue-200"
+                                >
+                                  Предпросмотр
+                                </button>
                                 <button
                                   type="button"
                                   onClick={cancelEditMessage}
@@ -634,9 +654,7 @@ export default function Discussion({
                               </div>
                             </form>
                           ) : parsedMessage.text && (
-                            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100">
-                              {parsedMessage.text}
-                            </p>
+                            <DiscussionMarkdown text={parsedMessage.text} />
                           )}
                           {parsedMessage.attachments.length > 0 && (
                             <div className="mt-2 flex flex-col gap-2">

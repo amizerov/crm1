@@ -9,6 +9,7 @@ import { validateCommentAttachments } from '../../taskCommentAttachments';
 import TaskChecklist from './TaskChecklist';
 import TaskDependenciesTab, { type TaskDependenciesTabProps } from './TaskDependenciesTab';
 import TaskCommentSendButton from './TaskCommentSendButton';
+import ChecklistPendingBadge from './ChecklistPendingBadge';
 
 const tabs = [['checklist', 'Чеклист'], ['comments', 'Комментарии'], ['dependencies', 'Связи']] as const;
 type ActionsTab = typeof tabs[number][0];
@@ -17,7 +18,8 @@ interface TaskActionsTabProps {
   taskId: number;
   currentUserId: number;
   initialActions: TaskAction[];
-  initialChecklist: ChecklistItem[];
+  checklist: ChecklistItem[];
+  pendingChecklistCount: number;
   initialSubtab?: ActionsTab;
   dependencyPanel: Omit<TaskDependenciesTabProps, 'taskId'>;
   onActionsUpdate?: (refreshFiles?: boolean) => void | Promise<void>;
@@ -35,7 +37,8 @@ export default function TaskActionsTab({
   taskId, 
   currentUserId, 
   initialActions,
-  initialChecklist,
+  checklist,
+  pendingChecklistCount,
   initialSubtab = 'checklist',
   dependencyPanel,
   onActionsUpdate 
@@ -43,7 +46,6 @@ export default function TaskActionsTab({
   const [activeSubtab, setActiveSubtab] = useState(initialSubtab);
   const tabsId = useId();
   const [actions, setActions] = useState<TaskAction[]>(initialActions);
-  const [checklist, setChecklist] = useState<ChecklistItem[]>(initialChecklist);
   const [newComment, setNewComment] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -53,14 +55,9 @@ export default function TaskActionsTab({
   const [isPending, startTransition] = useTransition();
   const [processingId, setProcessingId] = useState<number | null>(null);
 
-  // Синхронизация с initialActions и initialChecklist при их изменении
   useEffect(() => {
     setActions(initialActions);
   }, [initialActions]);
-
-  useEffect(() => {
-    setChecklist(initialChecklist);
-  }, [initialChecklist]);
 
   const handleAddComment = () => {
     const comment = newComment.trim();
@@ -259,6 +256,7 @@ export default function TaskActionsTab({
               : 'mt-1 border-slate-300 bg-slate-200 py-2 text-slate-600 hover:bg-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'}`}
           >
             {label}
+            {id === 'checklist' && <ChecklistPendingBadge count={pendingChecklistCount} />}
           </button>
         ))}
       </div>

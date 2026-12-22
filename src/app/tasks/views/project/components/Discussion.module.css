@@ -13,6 +13,119 @@
   --conversation-surface: linear-gradient(135deg, var(--color-gray-900), var(--color-blue-950));
 }
 
+.messageMarkdown {
+  --markdown-border: var(--color-slate-300);
+  --markdown-surface: color-mix(in srgb, var(--color-white) 50%, transparent);
+  --markdown-link: var(--color-blue-800);
+  min-width: 0;
+  margin-top: 0.25rem;
+  color: var(--color-gray-900);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+:global(.dark) .messageMarkdown {
+  --markdown-border: var(--color-slate-600);
+  --markdown-surface: color-mix(in srgb, var(--color-slate-900) 55%, transparent);
+  --markdown-link: var(--color-blue-300);
+  color: var(--color-gray-100);
+}
+
+.messageMarkdown > * + * {
+  margin-top: 0.8em;
+}
+
+.messageMarkdown :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.messageMarkdown h1 { font-size: 1.35em; }
+.messageMarkdown h2 { font-size: 1.2em; }
+.messageMarkdown h3 { font-size: 1.08em; }
+
+.messageMarkdown :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.messageMarkdown ul { list-style-type: disc; }
+.messageMarkdown ol { list-style-type: decimal; }
+.messageMarkdown li + li { margin-top: 0.2em; }
+
+.messageMarkdown li:has(> input[type='checkbox'], > p > input[type='checkbox']) {
+  list-style-type: none;
+}
+
+.messageMarkdown blockquote {
+  border-inline-start: 3px solid var(--markdown-border);
+  padding-inline-start: 0.8em;
+}
+
+.messageMarkdown hr {
+  border-color: var(--markdown-border);
+}
+
+.messageMarkdown a {
+  color: var(--markdown-link);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.messageMarkdown :is(pre, :not(pre) > code) {
+  border-radius: 0.4rem;
+  background: var(--markdown-surface);
+  font-size: 0.92em;
+}
+
+.messageMarkdown :not(pre) > code { padding: 0.1em 0.3em; }
+
+.messageMarkdown pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.75em;
+}
+
+.markdownTable {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--markdown-border);
+  border-radius: 0.5rem;
+}
+
+.markdownTable table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.markdownTable thead { background: var(--markdown-surface); }
+
+.markdownTable :is(th, td) {
+  min-width: 5.5rem;
+  padding: 0.5em 0.7em;
+  vertical-align: top;
+}
+
+.markdownTable th { font-weight: 650; }
+.markdownTable :is(th, td):not([style]) { text-align: start; }
+
+.markdownTable tbody tr {
+  border-top: 1px solid var(--markdown-border);
+}
+
+.messageMarkdown section[data-footnotes] {
+  border-top: 1px solid var(--markdown-border);
+  padding-top: 0.5em;
+  font-size: 0.92em;
+}
+
+@media (min-width: 40rem) {
+  .messageBubble:has(.markdownTable) {
+    width: calc(100% - 7.5rem);
+    max-width: none;
+  }
+}
+
 .messageActions {
   opacity: 0;
   transition: opacity 120ms ease;
